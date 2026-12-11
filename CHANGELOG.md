@@ -8,6 +8,10 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+### Security
+
+- Build with Go 1.27.4, which fixes a vulnerability in the standard library's `net/http` (GO-2026-6859) that the HTTP client reaches.
+
 ## [0.3.2] - 2026-10-24
 
 ### Fixed
