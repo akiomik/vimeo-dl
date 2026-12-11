@@ -8,6 +8,10 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-11
+
+This release rebuilds vimeo-dl with Go 1.27.5 to fix vulnerabilities in the Go standard library that the v0.3.2 binaries carry. Nothing else changes.
+
 ### Security
 
 - Build with Go 1.27.5, which fixes vulnerabilities in the standard library's `net/http` and `encoding/json` that the HTTP client reaches (GO-2026-6859, GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
@@ -113,7 +117,8 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 - Initial release of the Vimeo video downloader.
 
-[Unreleased]: https://github.com/akiomik/vimeo-dl/compare/v0.3.2...main
+[Unreleased]: https://github.com/akiomik/vimeo-dl/compare/v0.3.3...main
+[0.3.3]: https://github.com/akiomik/vimeo-dl/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/akiomik/vimeo-dl/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/akiomik/vimeo-dl/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/akiomik/vimeo-dl/compare/v0.2.0...v0.3.0
