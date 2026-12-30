@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/go.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
+        - 'akiomik/.github@main'
     '.github/workflows/goreleaser.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
@@ -23,6 +24,11 @@ dependencies:
         commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
+    'akiomik/.github@main':
+        ref: 'main'
+        commit: 'sha1-6e6dd12ebb6f7bd995b835a79bcc2f6a847587a6'
+        owner_id: 1457682
+        repo_id: 671359373
     'goreleaser/goreleaser-action@v7.3.0':
         ref: 'v7.3.0'
         commit: 'sha1-a4f02ab5355a589de60d917a659ce617ed19b3de'
