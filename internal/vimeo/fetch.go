@@ -44,14 +44,21 @@ type Output struct {
 // Fetch downloads every segment of the outputs with up to jobs requests at a
 // time. The outputs are complete only when it returns nil: the first segment
 // that fails for good stops the others, and its error is returned.
-func (c *Client) Fetch(ctx context.Context, outputs []Output, jobs int) error {
+//
+// If progress is not nil, it receives the size of every part that is complete,
+// from several goroutines at once. The sizes add up to the size of the tracks.
+func (c *Client) Fetch(ctx context.Context, outputs []Output, jobs int, progress func(size int64)) error {
 	if jobs < 1 {
 		return errors.New("the number of jobs must be at least 1")
+	}
+	if progress == nil {
+		progress = func(int64) {}
 	}
 	for _, output := range outputs {
 		if _, err := output.Writer.WriteAt(output.Track.Init, 0); err != nil {
 			return fmt.Errorf("writing %s failed: %w", output.Track.Kind, err)
 		}
+		progress(int64(len(output.Track.Init)))
 	}
 
 	type job struct {
@@ -66,12 +73,14 @@ func (c *Client) Fetch(ctx context.Context, outputs []Output, jobs int) error {
 		workers.Go(func() {
 			for next := range queue {
 				track := next.output.Track
-				if err := c.fetchSegment(workerCtx, track.Segments[next.index], next.output.Writer); err != nil {
+				segment := track.Segments[next.index]
+				if err := c.fetchSegment(workerCtx, segment, next.output.Writer); err != nil {
 					// Only the first cause is kept, so the cancellations
 					// that it triggers in other workers do not hide it.
 					stop(fmt.Errorf("%s segment %d: %w", track.Kind, next.index+1, err))
 					return
 				}
+				progress(segment.Size)
 			}
 		})
 	}

@@ -16,6 +16,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -30,53 +31,48 @@ import (
 // defaultJobs fills a typical connection without asking much of the server.
 const defaultJobs = 4
 
-var (
-	input          string
-	userAgent      string
-	videoId        string
-	audioId        string
-	ffmpegPath     string
-	outputFilename string
-	combine        bool
-	jobs           int
-	requestTimeout time.Duration
-)
-
-var rootCmd = &cobra.Command{
-	Use:     "vimeo-dl",
-	Short:   "vimeo-dl " + config.Version,
-	Version: config.Version,
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := runDownloadContext(cmd.Context(), downloadOptions{
-			Input: input, UserAgent: userAgent, VideoID: videoId,
-			AudioID: audioId, FFmpegPath: ffmpegPath, OutputFilename: outputFilename, Combine: combine,
-			Jobs: jobs, RequestTimeout: &requestTimeout,
-		}); err != nil {
-			fmt.Println("Error:", err.Error())
-			os.Exit(1)
-		}
-		fmt.Println("Done!")
-	},
-}
-
-func init() {
-	rootCmd.Flags().StringVarP(&input, "input", "i", "", "url for master.json or playlist.json (required)")
-	rootCmd.Flags().StringVarP(&userAgent, "user-agent", "", "", "user-agent for request")
-	rootCmd.Flags().StringVarP(&videoId, "video-id", "", "", "video id")
-	rootCmd.Flags().StringVarP(&audioId, "audio-id", "", "", "audio id")
-	rootCmd.Flags().StringVarP(&ffmpegPath, "ffmpeg-path", "", "", "path to the ffmpeg executable for --combine")
-	rootCmd.Flags().StringVarP(&outputFilename, "output-file-name", "o", "", "output file name")
-	rootCmd.Flags().IntVarP(&jobs, "jobs", "j", defaultJobs, "number of media requests to run at the same time")
-	rootCmd.Flags().DurationVar(&requestTimeout, "request-timeout", vimeo.DefaultRequestTimeout, "maximum duration of each HTTP request (0 disables)")
-	rootCmd.Flags().BoolVarP(&combine, "combine", "", false, "combine video and audio into a single mp4 (ffmpeg is required)")
-	rootCmd.MarkFlagRequired("input")
+func newRootCommand() *cobra.Command {
+	options := downloadOptions{RequestTimeout: new(time.Duration)}
+	command := &cobra.Command{
+		Use:     "vimeo-dl [flags] URL",
+		Short:   "vimeo-dl " + config.Version,
+		Version: config.Version,
+		Args:    cobra.MaximumNArgs(1),
+		// Execute prints errors once, without the usage text.
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				if cmd.Flags().Changed("input") {
+					return errors.New("pass the manifest URL as an argument or with --input, not both")
+				}
+				options.Input = args[0]
+			}
+			if options.Input == "" {
+				return errors.New("a manifest URL is required; see vimeo-dl --help")
+			}
+			options.Messages = cmd.ErrOrStderr()
+			return runDownloadContext(cmd.Context(), options)
+		},
+	}
+	flags := command.Flags()
+	flags.StringVarP(&options.Input, "input", "i", "", "url for master.json or playlist.json (same as the URL argument)")
+	flags.StringVar(&options.UserAgent, "user-agent", "", "user-agent for request")
+	flags.StringVar(&options.VideoID, "video-id", "", "video id")
+	flags.StringVar(&options.AudioID, "audio-id", "", "audio id")
+	flags.StringVar(&options.FFmpegPath, "ffmpeg-path", "", "path to the ffmpeg executable for --combine")
+	flags.StringVarP(&options.OutputFilename, "output-file-name", "o", "", "output file name")
+	flags.IntVarP(&options.Jobs, "jobs", "j", defaultJobs, "number of media requests to run at the same time")
+	flags.DurationVar(options.RequestTimeout, "request-timeout", vimeo.DefaultRequestTimeout, "maximum duration of each HTTP request (0 disables)")
+	flags.BoolVar(&options.Combine, "combine", false, "combine video and audio into a single mp4 (ffmpeg is required)")
+	return command
 }
 
 func Execute() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := rootCmd.ExecuteContext(ctx); err != nil {
-		fmt.Println("Error:", err.Error())
+	if err := newRootCommand().ExecuteContext(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
 }

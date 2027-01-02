@@ -11,10 +11,13 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 ### Added
 
 - Add `-j`, `--jobs` to set how many media requests run at the same time.
+- Accept the manifest URL as an argument: `vimeo-dl URL`. `-i`, `--input` keeps working.
+- Show how much of the download is complete, and the names of the saved files.
 
 ### Changed
 
 - Download up to 4 segments at the same time, across video and audio, instead of one after another.
+- Write progress and errors to standard error instead of standard output.
 - **Breaking:** The Go package `github.com/akiomik/vimeo-dl/vimeo` is now internal. Only the command is supported.
 
 ### Fixed
