@@ -22,3 +22,6 @@ downloads/
 
 # Local investigation notes; may describe private playback behavior
 /tmp/
+
+# GoReleaser output. Go marks a build as modified when Git sees new files.
+/dist/
