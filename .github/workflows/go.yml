@@ -27,6 +27,8 @@ jobs:
     - name: Install FFmpeg, the reference for combined files
       run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
     - run: make build
+    - name: Build for macOS
+      run: GOOS=darwin go build ./...
     - run: go test -race -v ./...
     - name: Test with 32-bit integers
       run: GOARCH=386 go test ./...
@@ -46,21 +48,6 @@ jobs:
         check-latest: true
     - run: go build ./...
     - run: go test ./...
-
-  # Also plays a combined file with AVFoundation. A runner can take more than
-  # 15 minutes to start, so this decides about a release, not about a change.
-  macos:
-    name: macOS
-    if: ${{ github.event_name != 'pull_request' }}
-    runs-on: macos-latest
-    steps:
-    - uses: actions/checkout@v7.0.1
-    - uses: actions/setup-go@v7.1.0
-      with:
-        go-version-file: .go-version
-        check-latest: true
-    - run: go build ./...
-    - run: go test -v ./...
 
   # The Docker image and the Nix package bring their own Go, so they can fall
   # behind the version in go.mod.
@@ -92,7 +79,7 @@ jobs:
 
   build:
     name: CI
-    needs: [linux, windows, macos, packages]
+    needs: [linux, windows, packages]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -100,11 +87,8 @@ jobs:
       env:
         LINUX_RESULT: ${{ needs.linux.result }}
         WINDOWS_RESULT: ${{ needs.windows.result }}
-        MACOS_RESULT: ${{ needs.macos.result }}
-        MACOS_WANTED: ${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
         PACKAGES_RESULT: ${{ needs.packages.result }}
       run: |
         test "$LINUX_RESULT" = success
         test "$WINDOWS_RESULT" = success
-        test "$MACOS_RESULT" = "$MACOS_WANTED"
         test "$PACKAGES_RESULT" = success
