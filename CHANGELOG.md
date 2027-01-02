@@ -8,6 +8,10 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
+This release continues unfinished downloads, and `--combine` works without FFmpeg. The existing options keep working. A build that uses the Docker target `no-ffmpeg` has to remove it.
+
 ### Added
 
 - Continue an unfinished download when the command runs again with the same output name, also with a new manifest URL. The data is kept in `NAME.part`.
@@ -153,7 +157,8 @@ This release rebuilds vimeo-dl with Go 1.27.5 to fix vulnerabilities in the Go s
 
 - Initial release of the Vimeo video downloader.
 
-[Unreleased]: https://github.com/akiomik/vimeo-dl/compare/v0.4.0...main
+[Unreleased]: https://github.com/akiomik/vimeo-dl/compare/v0.5.0...main
+[0.5.0]: https://github.com/akiomik/vimeo-dl/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/akiomik/vimeo-dl/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/akiomik/vimeo-dl/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/akiomik/vimeo-dl/compare/v0.3.1...v0.3.2
