@@ -23,6 +23,7 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 ### Fixed
 
 - Retry a media segment after a temporary HTTP error (408, 429, 500, 502, 503, 504) instead of discarding the whole download. Each segment gets up to 5 attempts with growing delays, and a `Retry-After` of up to 60 seconds is respected.
+- Build the Docker image and the Nix package with Go 1.27.5. Both stopped building in v0.3.3, because `go.mod` required a newer Go than they used.
 
 ## [0.3.3] - 2026-12-11
 
