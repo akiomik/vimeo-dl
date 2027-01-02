@@ -15,7 +15,9 @@
 package vimeo
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -47,8 +49,9 @@ var defaultSegmentURLLimits = segmentURLLimits{
 // Plan lists everything a download has to fetch and where each byte goes.
 // Building one makes no request and touches no file.
 type Plan struct {
-	Video *TrackPlan
-	Audio *TrackPlan // nil when the manifest has no audio
+	ClipID string
+	Video  *TrackPlan
+	Audio  *TrackPlan // nil when the manifest has no audio
 }
 
 // Tracks returns the planned tracks, video first.
@@ -62,6 +65,7 @@ func (p *Plan) Tracks() []*TrackPlan {
 // TrackPlan describes one output file: the init bytes followed by the segments.
 type TrackPlan struct {
 	Kind     string
+	ID       string
 	Init     []byte
 	Segments []SegmentPlan
 	Size     int64
@@ -72,6 +76,31 @@ type SegmentPlan struct {
 	URL    *url.URL
 	Offset int64
 	Size   int64
+}
+
+// Digest identifies the media that the plan fetches: which encoding of which
+// video, and how its bytes are laid out. Plans from two manifests of the same
+// tracks have the same digest, although their URLs carry different signatures.
+func (p *Plan) Digest() Hash {
+	digest := sha256.New()
+	number := func(value int64) {
+		digest.Write(binary.BigEndian.AppendUint64(nil, uint64(value)))
+	}
+	field := func(value []byte) {
+		number(int64(len(value)))
+		digest.Write(value)
+	}
+	field([]byte(p.ClipID))
+	for _, track := range p.Tracks() {
+		field([]byte(track.Kind))
+		field([]byte(track.ID))
+		field(track.Init)
+		number(int64(len(track.Segments)))
+		for _, segment := range track.Segments {
+			number(segment.Size)
+		}
+	}
+	return Hash(digest.Sum(nil))
 }
 
 // Plan validates the selected tracks. An empty ID selects the highest bitrate.
@@ -85,7 +114,7 @@ func (m *Manifest) Plan(videoID, audioID string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := new(Plan)
+	plan := &Plan{ClipID: m.ClipId}
 	if plan.Video, err = planTrack(baseURL, video, "video"); err != nil {
 		return nil, err
 	}
@@ -122,7 +151,7 @@ func planTrack(baseURL *url.URL, track *Track, kind string) (*TrackPlan, error) 
 		return nil, fmt.Errorf("%s segments are not downloadable: %w", kind, err)
 	}
 
-	plan := &TrackPlan{Kind: kind, Init: init, Segments: make([]SegmentPlan, len(urls)), Size: int64(len(init))}
+	plan := &TrackPlan{Kind: kind, ID: track.Id, Init: init, Segments: make([]SegmentPlan, len(urls)), Size: int64(len(init))}
 	for i, segmentURL := range urls {
 		size, err := segmentDownloadSize(track.Segments[i], segmentURL)
 		if err != nil {

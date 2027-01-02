@@ -120,7 +120,6 @@ func TestRunDownloadRecoversAfterAudioFailure(t *testing.T) {
 	if err := runDownload(options); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
 		t.Fatalf("first download error = %v, want HTTP 403", err)
 	}
-	assertNoOutputOrTemp(t, directory)
 
 	failAudio.Store(false)
 	if err := runDownload(options); err != nil {

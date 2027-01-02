@@ -70,6 +70,16 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("HTTP %d %s", e.StatusCode, http.StatusText(e.StatusCode))
 }
 
+// Denied reports whether the server refused the URL, which is how an expired
+// signature shows.
+func (e *StatusError) Denied() bool {
+	switch e.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusGone:
+		return true
+	}
+	return false
+}
+
 // temporary reports whether the same request may succeed later.
 func (e *StatusError) temporary() bool {
 	switch e.StatusCode {

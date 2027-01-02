@@ -16,9 +16,11 @@ package vimeo
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -115,7 +117,7 @@ func TestFetchIsByteIdenticalForAnyNumberOfJobs(t *testing.T) {
 			w.Write(bodies[i])
 		})
 		output := createOutput(t)
-		if err := newTestClient().Fetch(t.Context(), []Output{{track, output}}, jobs, nil); err != nil {
+		if err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: output}}, jobs, nil); err != nil {
 			t.Fatalf("%d jobs: %v", jobs, err)
 		}
 		if got := readOutput(t, output); got != string(want) {
@@ -161,7 +163,7 @@ func TestFetchRunsExactlyTheRequestedJobs(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 		io.WriteString(w, "X")
 	})
-	if err := newTestClient().Fetch(t.Context(), []Output{{track, createOutput(t)}}, jobs, nil); err != nil {
+	if err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: createOutput(t)}}, jobs, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := highest.Load(); got != jobs {
@@ -179,7 +181,7 @@ func TestFetchKeepsOversizedResponseInItsRange(t *testing.T) {
 	if _, err := output.WriteAt([]byte("....----"), 4); err != nil {
 		t.Fatal(err)
 	}
-	err := newTestClient().Fetch(t.Context(), []Output{{track, output}}, 1, nil)
+	err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: output}}, 1, nil)
 	if err == nil || !strings.Contains(err.Error(), "video segment 1") || !strings.Contains(err.Error(), "size mismatch") {
 		t.Fatalf("error = %v, want a size mismatch on segment 1", err)
 	}
@@ -209,7 +211,7 @@ func TestFetchRetriesTemporaryStatus(t *testing.T) {
 			return nil
 		}
 		output := createOutput(t)
-		err := client.Fetch(t.Context(), []Output{{track, output}}, 1, nil)
+		err := client.Fetch(t.Context(), []Output{{Track: track, Writer: output}}, 1, nil)
 		if got := readOutput(t, output); err != nil || got != "initABCD" || requests.Load() != 2 {
 			t.Errorf("HTTP %d: output = %q, requests = %d, error = %v; want one complete segment after two requests", status, got, requests.Load(), err)
 		}
@@ -230,7 +232,7 @@ func TestFetchRetriesConnectionError(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(r)
 	})}
 	output := createOutput(t)
-	if err := client.Fetch(t.Context(), []Output{{track, output}}, 1, nil); err != nil {
+	if err := client.Fetch(t.Context(), []Output{{Track: track, Writer: output}}, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := readOutput(t, output); got != "initABCD" || requests.Load() != 2 {
@@ -256,7 +258,7 @@ func TestFetchStopsWhenAttemptsRunOut(t *testing.T) {
 			requests.Add(1)
 			tc.respond(w)
 		})
-		err := newTestClient().Fetch(t.Context(), []Output{{track, createOutput(t)}}, 1, nil)
+		err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: createOutput(t)}}, 1, nil)
 		if err == nil || !strings.Contains(err.Error(), "after 5 attempts") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error = %v, want %q after 5 attempts", tc.name, err, tc.want)
 		}
@@ -292,7 +294,7 @@ func TestFetchDoesNotRetryPermanentErrors(t *testing.T) {
 			tc.respond(w)
 		})
 		output := createOutput(t)
-		err := newTestClient().Fetch(t.Context(), []Output{{track, output}}, 1, nil)
+		err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: output}}, 1, nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) || requests.Load() != 1 {
 			t.Errorf("%s: error = %v after %d requests, want %q after one", tc.name, err, requests.Load(), tc.want)
 		}
@@ -316,7 +318,7 @@ func TestFetchReportsTheErrorThatStoppedTheOthers(t *testing.T) {
 		<-r.Context().Done()
 	})
 	start := time.Now()
-	err := newTestClient().Fetch(t.Context(), []Output{{track, createOutput(t)}}, 4, nil)
+	err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: createOutput(t)}}, 4, nil)
 	if err == nil || err.Error() != "video segment 3: request failed: HTTP 403 Forbidden" {
 		t.Fatalf("error = %v, want the HTTP 403 of segment 3", err)
 	}
@@ -341,7 +343,7 @@ func TestFetchStopsOnCancellation(t *testing.T) {
 		<-started
 		cancel()
 	}()
-	if err := newTestClient().Fetch(ctx, []Output{{track, createOutput(t)}}, 2, nil); err != context.Canceled {
+	if err := newTestClient().Fetch(ctx, []Output{{Track: track, Writer: createOutput(t)}}, 2, nil); err != context.Canceled {
 		t.Fatalf("error = %v, want cancellation", err)
 	}
 }
@@ -354,7 +356,7 @@ func TestFetchStopsWaitingOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	err := NewClient().Fetch(ctx, []Output{{track, createOutput(t)}}, 1, nil)
+	err := NewClient().Fetch(ctx, []Output{{Track: track, Writer: createOutput(t)}}, 1, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 10*time.Second {
 		t.Fatalf("error = %v after %v, want the wait to stop with the context", err, time.Since(start))
 	}
@@ -375,7 +377,7 @@ func TestFetchDoesNotRetryWriteFailure(t *testing.T) {
 		requests.Add(1)
 		io.WriteString(w, "ABCD")
 	})
-	err := newTestClient().Fetch(t.Context(), []Output{{track, failingWriter{}}}, 1, nil)
+	err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: failingWriter{}}}, 1, nil)
 	if err == nil || !strings.Contains(err.Error(), "disk full") || requests.Load() != 1 {
 		t.Fatalf("error = %v after %d requests, want the write failure after one", err, requests.Load())
 	}
@@ -385,15 +387,51 @@ func TestFetchWritesEveryTrack(t *testing.T) {
 	video := serveTrack(t, []int64{2, 2}, func(w http.ResponseWriter, _ *http.Request, i int) { fmt.Fprintf(w, "V%d", i) })
 	audio := serveTrack(t, []int64{2}, func(w http.ResponseWriter, _ *http.Request, i int) { fmt.Fprintf(w, "A%d", i) })
 	videoOutput, audioOutput := createOutput(t), createOutput(t)
-	var progress atomic.Int64
-	if err := newTestClient().Fetch(t.Context(), []Output{{video, videoOutput}, {audio, audioOutput}}, 4, func(size int64) { progress.Add(size) }); err != nil {
+	var mu sync.Mutex
+	hashes := map[string]Hash{}
+	complete := func(track *TrackPlan, index int, hash Hash) error {
+		mu.Lock()
+		defer mu.Unlock()
+		hashes[fmt.Sprint(track.Kind, index)] = hash
+		return nil
+	}
+	audio.Kind = "audio"
+	if err := newTestClient().Fetch(t.Context(), []Output{{Track: video, Writer: videoOutput}, {Track: audio, Writer: audioOutput}}, 4, complete); err != nil {
 		t.Fatal(err)
 	}
 	if got := readOutput(t, videoOutput) + "|" + readOutput(t, audioOutput); got != "initV0V1|initA0" {
 		t.Fatalf("outputs = %q", got)
 	}
-	if got, want := progress.Load(), video.Size+audio.Size; got != want {
-		t.Fatalf("progress = %d bytes, want %d", got, want)
+	want := map[string]Hash{"video0": sha256.Sum256([]byte("V0")), "video1": sha256.Sum256([]byte("V1")), "audio0": sha256.Sum256([]byte("A0"))}
+	if !maps.Equal(hashes, want) {
+		t.Fatalf("hashes = %x, want %x", hashes, want)
+	}
+}
+
+func TestFetchSkipsSegmentsThatTheOutputHas(t *testing.T) {
+	var requests atomic.Int32
+	track := serveTrack(t, []int64{2, 2, 2}, func(w http.ResponseWriter, _ *http.Request, i int) {
+		requests.Add(1)
+		fmt.Fprintf(w, "S%d", i)
+	})
+	output := createOutput(t)
+	if _, err := output.WriteAt([]byte("old"), track.Segments[1].Offset-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: output, Have: []bool{false, true, false}}}, 2, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readOutput(t, output); got != "initS0ldS2" || requests.Load() != 2 {
+		t.Fatalf("output = %q after %d requests", got, requests.Load())
+	}
+}
+
+func TestFetchStopsWhenASegmentCannotBeRecorded(t *testing.T) {
+	track := serveTrack(t, []int64{2, 2}, func(w http.ResponseWriter, _ *http.Request, i int) { fmt.Fprintf(w, "S%d", i) })
+	full := errors.New("disk full")
+	err := newTestClient().Fetch(t.Context(), []Output{{Track: track, Writer: createOutput(t)}}, 1, func(*TrackPlan, int, Hash) error { return full })
+	if !errors.Is(err, full) {
+		t.Fatalf("error = %v, want %v", err, full)
 	}
 }
 

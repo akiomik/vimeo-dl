@@ -36,12 +36,12 @@ type progress struct {
 	drawn time.Time
 }
 
-func startProgress(output io.Writer, total int64) *progress {
-	p := &progress{output: output, terminal: isTerminal(output), total: total}
+func startProgress(output io.Writer, done, total int64) *progress {
+	p := &progress{output: output, terminal: isTerminal(output), done: done, total: total}
 	if p.terminal {
 		p.draw()
 	} else {
-		fmt.Fprintf(output, "Downloading %s MB\n", megabytes(total))
+		fmt.Fprintf(output, "Downloading %s MB\n", megabytes(total-done))
 	}
 	return p
 }

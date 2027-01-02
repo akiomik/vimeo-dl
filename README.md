@@ -25,7 +25,9 @@ Up to 4 media requests run at the same time; use `--jobs` to change the number.
 A request that fails for a temporary reason is repeated, up to 5 attempts in
 total.
 Progress and errors are written to standard error.
-Interrupting the command stops active requests and FFmpeg and removes staged files.
+An unfinished download is kept in `NAME.part` next to the output. Run the command
+again with the same output name to continue it, also with a new manifest URL
+after the old one has expired. Delete the directory to start over.
 On filesystems with POSIX permissions, downloaded media is readable only by the
 current user.
 
