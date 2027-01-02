@@ -8,6 +8,10 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+### Fixed
+
+- Retry a media segment after a temporary HTTP error (408, 429, 500, 502, 503, 504) instead of discarding the whole download. Each segment gets up to 5 attempts with growing delays, and a `Retry-After` of up to 60 seconds is respected.
+
 ## [0.3.3] - 2026-12-11
 
 This release rebuilds vimeo-dl with Go 1.27.5 to fix vulnerabilities in the Go standard library that the v0.3.2 binaries carry. Nothing else changes.
