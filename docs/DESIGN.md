@@ -1,6 +1,6 @@
 # Download redesign
 
-Status: proposed. Nothing in this document is implemented yet unless it says so.
+Status: accepted on 2027-01-02. The order of work below shows what is done.
 
 ## Problem
 
@@ -45,7 +45,7 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 - Invariant: a worker never writes outside its range. A longer response is an error, and its extra bytes are not written.
 - A segment is complete only when exactly its size was written. A retry rewrites the same range from the start.
 - Retried: connection errors, short bodies, and HTTP 408, 429, 500, 502, 503, 504.
-- Retries are bounded. Each segment gets 5 attempts in total, with exponential backoff and jitter up to 10 s between attempts. A `Retry-After` of up to 60 s replaces the backoff; a longer one ends the retries.
+- Retries are bounded. Each segment gets 5 attempts in total, with exponential backoff and jitter up to 10 s between attempts. A `Retry-After` of up to 60 s raises the wait to at least that long; a longer one ends the retries.
 - Running out of attempts is a permanent error. It reports the last cause and the number of attempts.
 - Not retried: other HTTP errors, HTML bodies, oversized bodies, and local write errors.
 - The first permanent error cancels the other workers. The command reports that error, not the cancellations it caused.
