@@ -73,7 +73,7 @@ func TestCommandAcceptsURLAsArgumentOrFlag(t *testing.T) {
 }
 
 func TestCommandStillAcceptsFFmpegPath(t *testing.T) {
-	server, want := serveMP4(t)
+	server, want := serveMP4(t, testTrack("video"), testTrack("audio"))
 	base := filepath.Join(t.TempDir(), "result")
 	// Cobra prints the note to standard error unless SetOut is used, as here.
 	stdout, _, err := runCommand("--combine", "--ffmpeg-path", "missing", "-o", base, server.URL+"/master.json")

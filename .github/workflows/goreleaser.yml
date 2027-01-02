@@ -13,27 +13,10 @@ on:
 
 jobs:
   verify:
-    name: Verify (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Verify
+    uses: ./.github/workflows/go.yml
     permissions:
       contents: read
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: .go-version
-          check-latest: true
-      - run: go build ./...
-      - run: go test ./...
-      - if: matrix.os == 'ubuntu-latest'
-        name: Run staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... # Staticcheck 2026.2.2
-      - if: matrix.os == 'ubuntu-latest'
-        name: Check known vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   goreleaser:
     needs: verify

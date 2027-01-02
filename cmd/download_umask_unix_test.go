@@ -29,7 +29,7 @@ func TestPublishFilesCopyFailureCleansUp(t *testing.T) {
 }
 
 func TestRunDownloadKeepsPrivatePermissionsWithRestrictiveUmask(t *testing.T) {
-	server, _ := serveMP4(t)
+	server, _ := serveMP4(t, testTrack("video"), testTrack("audio"))
 	directory := t.TempDir()
 	previousUmask := syscall.Umask(0077)
 	defer syscall.Umask(previousUmask)

@@ -7,6 +7,7 @@ on:
     branches: [ main ]
   schedule:
     - cron: '37 3 * * 2'
+  workflow_call: # goreleaser.yml publishes only after all of this passed
 
 permissions:
   contents: read
@@ -23,8 +24,12 @@ jobs:
       with:
         go-version-file: .go-version
         check-latest: true
+    - name: Install FFmpeg, the reference for combined files
+      run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
     - run: make build
-    - run: make test
+    - run: go test -race -v ./...
+    - name: Test with 32-bit integers
+      run: GOARCH=386 go test ./...
     - name: Run staticcheck
       run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... # Staticcheck 2026.2.2
     - name: Check known vulnerabilities
@@ -42,6 +47,19 @@ jobs:
     - run: go build ./...
     - run: go test ./...
 
+  # Also plays a combined file with AVFoundation.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - uses: actions/setup-go@v7.1.0
+      with:
+        go-version-file: .go-version
+        check-latest: true
+    - run: go build ./...
+    - run: go test -v ./...
+
   # The Docker image and the Nix package bring their own Go, so they can fall
   # behind the version in go.mod.
   packages:
@@ -57,9 +75,22 @@ jobs:
           nix --extra-experimental-features 'nix-command flakes' \
           build --no-link --print-build-logs path:/src
 
+  # What this finds is a matter of luck, so it does not decide about a change.
+  fuzz:
+    name: Fuzz
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - uses: actions/setup-go@v7.1.0
+      with:
+        go-version-file: .go-version
+        check-latest: true
+    - run: go test -run '^$' -fuzz FuzzMux -fuzztime 10m ./internal/mp4
+
   build:
     name: CI
-    needs: [linux, windows, packages]
+    needs: [linux, windows, macos, packages]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -67,8 +98,10 @@ jobs:
       env:
         LINUX_RESULT: ${{ needs.linux.result }}
         WINDOWS_RESULT: ${{ needs.windows.result }}
+        MACOS_RESULT: ${{ needs.macos.result }}
         PACKAGES_RESULT: ${{ needs.packages.result }}
       run: |
         test "$LINUX_RESULT" = success
         test "$WINDOWS_RESULT" = success
+        test "$MACOS_RESULT" = success
         test "$PACKAGES_RESULT" = success
