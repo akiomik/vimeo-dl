@@ -192,9 +192,59 @@ func TestMuxMatchesFFmpeg(t *testing.T) {
 		}
 	}
 	// Both tracks play for 1.2 s, without the priming samples of AAC.
-	for i, want := range []uint64{1201, 1200} {
+	for i, want := range []uint64{57658, 57600} {
 		if got := tracks[i].movieDuration; got != want {
-			t.Errorf("track %d plays for %d ms, want %d", i+1, got, want)
+			t.Errorf("track %d plays for %d/48000 s, want %d", i+1, got, want)
+		}
+	}
+	// FFmpeg writes the same roll distance for AAC.
+	if got := tracks[1].rollSamples; got != uint32(len(tracks[1].samples)) {
+		t.Errorf("roll covers %d of %d audio samples", got, len(tracks[1].samples))
+	}
+}
+
+// Vimeo counts the video in frames, also in its movie header.
+func TestMuxPlaysAudioToItsEnd(t *testing.T) {
+	video := simple()
+	video.scale = 24
+	audio := fragmented{fragments: []fragment{{durations: []uint32{21, 21, 21}}}}
+	for name, edits := range map[string][]byte{
+		"no edit list": nil, "open end": edts(0, 2, normal), "late start": edts(5, 0xffffffff, normal, 0, 2, normal),
+	} {
+		audio.edits = edits
+		file, err := mux(t, video.bytes(), audio.bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, start := uint64(63), int64(0)
+		if edits != nil {
+			want, start = 61, 2
+		}
+		tracks := readPlayed(t, file)
+		played := tracks[1].edits
+		if played == nil {
+			played = []edit{{duration: tracks[1].movieDuration}}
+		}
+		if last := played[len(played)-1]; last.duration != want || last.start != start {
+			t.Errorf("%s: audio plays %d ms from %d, want %d from %d", name, last.duration, last.start, want, start)
+		}
+	}
+}
+
+func TestMuxMarksAACPriming(t *testing.T) {
+	audio := simple()
+	for entry, want := range map[string]uint32{"mp4a": 3, "Opus": 0} {
+		audio.entry = entry
+		file, err := mux(t, audio.bytes(), audio.bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracks := readPlayed(t, file)
+		if tracks[0].rollSamples != 0 || tracks[1].rollSamples != want {
+			t.Errorf("%s: roll covers %d video and %d audio samples, want 0 and %d", entry, tracks[0].rollSamples, tracks[1].rollSamples, want)
+		}
+		if got := fmt.Sprint(tracks[1].edits); want > 0 && got != "[{30 0 65536}]" {
+			t.Errorf("%s: edits = %s, want the whole track", entry, got)
 		}
 	}
 }
