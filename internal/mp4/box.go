@@ -302,6 +302,9 @@ func (t *track) buildTrack(edits []edit, duration uint64, mediaOffset int64, wid
 			if err != nil {
 				return nil, err
 			}
+			if headers := count(inner, "tkhd"); path == "trak" && headers != 1 {
+				return nil, fmt.Errorf("the track has %d tkhd boxes", headers)
+			}
 			var parts [][]byte
 			for _, child := range inner {
 				part, err := rebuild(path+"."+child.kind, child.payload)
