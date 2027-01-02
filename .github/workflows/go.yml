@@ -50,7 +50,7 @@ jobs:
   # Also plays a combined file with AVFoundation.
   macos:
     name: macOS
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
     - uses: actions/checkout@v7.0.1
     - uses: actions/setup-go@v7.1.0
