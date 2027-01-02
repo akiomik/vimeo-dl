@@ -72,6 +72,19 @@ func TestCommandAcceptsURLAsArgumentOrFlag(t *testing.T) {
 	}
 }
 
+func TestCommandStillAcceptsFFmpegPath(t *testing.T) {
+	server, want := serveMP4(t)
+	base := filepath.Join(t.TempDir(), "result")
+	_, stderr, err := runCommand("--combine", "--ffmpeg-path", "missing", "-o", base, server.URL+"/master.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr, "ffmpeg is no longer used") {
+		t.Errorf("stderr = %q, want a note about the deprecated option", stderr)
+	}
+	assertFile(t, base+".mp4", want)
+}
+
 func TestCommandRejectsWrongUsage(t *testing.T) {
 	const url = "https://media.example.invalid/master.json"
 	for _, tc := range []struct {
