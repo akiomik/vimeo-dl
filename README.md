@@ -73,12 +73,6 @@ vimeo-dl "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9
          --audio-id "b83d0f9d" \
          --combine \
          --output-file-name "my-video-file-name"
-
-# The combine option is equivalent to the following command.
-vimeo-dl "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
-         --video-id "b83d0f9d" \
-         --audio-id "b83d0f9d"
-ffmpeg -i ${clip_id}-video.mp4 -i ${clip_id}-audio.mp4 -c copy ${clip_id}.mp4
 ```
 
 ```sh
@@ -94,8 +88,7 @@ Usage:
 
 Flags:
       --audio-id string            audio id
-      --combine                    combine video and audio into a single mp4 (ffmpeg is required)
-      --ffmpeg-path string         path to the ffmpeg executable for --combine
+      --combine                    combine video and audio into a single mp4
   -h, --help                       help for vimeo-dl
   -i, --input string               url for master.json or playlist.json (same as the URL argument)
   -j, --jobs int                   number of media requests to run at the same time (default 4)
@@ -106,15 +99,9 @@ Flags:
       --video-id string            video id
 ```
 
-Go does not run `ffmpeg` when it is found implicitly in the current directory.
-If `ffmpeg.exe` is beside `vimeo-dl.exe` on Windows, select it explicitly:
-
-```powershell
-.\vimeo-dl.exe --combine --ffmpeg-path ".\ffmpeg.exe" "$env:MASTER_JSON_URL"
-```
-
-Alternatively, install FFmpeg in an absolute `PATH` directory and run the
-downloader from a directory without another `ffmpeg.exe`.
+`--combine` needs no other program. It copies the video and the audio into one
+file without converting them. Without it, they are saved as `NAME-video.mp4` and
+`NAME-audio.mp4`.
 
 ## Install
 
@@ -151,16 +138,10 @@ make test
 
 ## Docker
 
-Using Docker images is useful if you do not have ffmpeg installed.
+Build the image:
 
-Build docker image:
-
-```
-# build docker image (with ffmpeg)
+```sh
 docker build -t vimeo-dl .
-
-# build docker image without ffmpeg
-docker build -t vimeo-dl:no-ffmpeg --target=no-ffmpeg .
 ```
 
 Use the image and choose an output name inside the mounted downloads directory:

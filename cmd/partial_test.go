@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/akiomik/vimeo-dl/internal/mp4"
 	"github.com/akiomik/vimeo-dl/internal/vimeo"
 )
 
@@ -23,6 +25,7 @@ import (
 // token stands for the signature: an old one is refused.
 type mediaServer struct {
 	*httptest.Server
+	clip clip
 
 	mu       sync.Mutex
 	token    string
@@ -42,9 +45,56 @@ func wantTrack(track string) string {
 	return want
 }
 
+// clip holds the initialization and then the segments of each track.
+type clip map[string][]string
+
+// serveMedia serves tracks that are only text. They show what was written
+// where, but they cannot be combined.
 func serveMedia(t *testing.T) *mediaServer {
+	tracks := clip{}
+	for _, id := range []string{"high", "poor", "sound"} {
+		tracks[id] = []string{"init-" + id}
+		for i := range segmentsPerTrack {
+			tracks[id] = append(tracks[id], segmentBody(id, i))
+		}
+	}
+	return serveClip(t, tracks)
+}
+
+// serveMP4 serves real tracks, and also returns what combining them gives.
+func serveMP4(t *testing.T) (*mediaServer, string) {
 	t.Helper()
-	s := &mediaServer{allowed: -1}
+	tracks := clip{}
+	var files []string
+	for _, id := range []string{"video", "audio"} {
+		data, err := os.ReadFile(filepath.Join("..", "internal", "mp4", "testdata", id+".mp4"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, string(data))
+		parts := []string{""}
+		for rest := string(data); rest != ""; {
+			size := binary.BigEndian.Uint32([]byte(rest[:4]))
+			if rest[4:8] == "moof" {
+				parts = append(parts, "")
+			}
+			parts[len(parts)-1] += rest[:size]
+			rest = rest[size:]
+		}
+		tracks[id] = parts
+	}
+	var combined bytes.Buffer
+	video, audio := strings.NewReader(files[0]), strings.NewReader(files[1])
+	if err := mp4.Mux(t.Context(), &combined, video, audio, video.Size(), audio.Size()); err != nil {
+		t.Fatal(err)
+	}
+	tracks["high"], tracks["poor"], tracks["sound"] = tracks["video"], tracks["video"], tracks["audio"]
+	return serveClip(t, tracks), combined.String()
+}
+
+func serveClip(t *testing.T, tracks clip) *mediaServer {
+	t.Helper()
+	s := &mediaServer{allowed: -1, clip: tracks}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -55,14 +105,14 @@ func serveMedia(t *testing.T) *mediaServer {
 		if r.URL.Path == "/master.json" {
 			track := func(id string, bitrate int) map[string]any {
 				var segments []any
-				for i := range segmentsPerTrack {
+				for i, body := range s.clip[id][1:] {
 					segments = append(segments, map[string]any{
-						"url": fmt.Sprintf("/media/%s/%d?token=%s", id, i, s.token), "size": len(segmentBody(id, i)),
+						"url": fmt.Sprintf("/media/%s/%d?token=%s", id, i, s.token), "size": len(body),
 					})
 				}
 				return map[string]any{
 					"id": id, "bitrate": bitrate, "segments": segments,
-					"init_segment": base64.StdEncoding.EncodeToString([]byte("init-" + id)),
+					"init_segment": base64.StdEncoding.EncodeToString([]byte(s.clip[id][0])),
 				}
 			}
 			json.NewEncoder(w).Encode(map[string]any{
@@ -81,7 +131,7 @@ func serveMedia(t *testing.T) *mediaServer {
 		var id string
 		var index int
 		fmt.Sscanf(strings.ReplaceAll(r.URL.Path, "/", " "), " media %s %d", &id, &index)
-		io.WriteString(w, segmentBody(id, index))
+		io.WriteString(w, s.clip[id][index+1])
 	}))
 	t.Cleanup(s.Close)
 	return s
@@ -304,5 +354,45 @@ func TestDownloadSaysHowToContinue(t *testing.T) {
 	}
 	if !strings.Contains(messages.String(), "Continuing with") || strings.Contains(messages.String(), "Kept") {
 		t.Fatalf("messages = %q", messages.String())
+	}
+}
+
+func combine(o *downloadOptions) { o.Combine = true }
+
+func TestDownloadCombinesAfterContinuing(t *testing.T) {
+	server, want := serveMP4(t)
+	base := filepath.Join(t.TempDir(), "result")
+	server.sign("old", 1)
+	if err := server.download(base, io.Discard, combine); err == nil {
+		t.Fatal("first run succeeded")
+	}
+	// A run that was killed while combining leaves its file behind.
+	leftover := strings.Repeat("x", len(want)+1)
+	if err := os.WriteFile(filepath.Join(base+".part", "combined.mp4"), []byte(leftover), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server.sign("new", -1)
+	if err := server.download(base, io.Discard, combine); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, base+".mp4", want)
+	assertEntries(t, filepath.Dir(base), "result.mp4")
+}
+
+func TestFailedCombineKeepsTheTracks(t *testing.T) {
+	server := serveMedia(t)
+	base := filepath.Join(t.TempDir(), "result")
+	for range 2 {
+		if err := server.download(base, io.Discard, combine); err == nil || !strings.Contains(err.Error(), "without --combine") {
+			t.Fatalf("error = %v, want the advice to run without --combine", err)
+		}
+		assertEntries(t, base+".part", "audio.mp4", "state", "video.mp4")
+	}
+	if err := server.download(base, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertEntries(t, filepath.Dir(base), "result-audio.mp4", "result-video.mp4")
+	if got, want := len(server.requests), 2*segmentsPerTrack; got != want {
+		t.Fatalf("media requests = %d, want %d", got, want)
 	}
 }

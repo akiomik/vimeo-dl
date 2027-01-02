@@ -5,18 +5,7 @@ COPY . .
 RUN go mod download
 RUN CGO_ENABLED=0 go build -o /vimeo-dl .
 
-
-############################################################
-
-FROM alpine:3.24 AS no-ffmpeg
+FROM alpine:3.24
 COPY --from=build /vimeo-dl /usr/bin/vimeo-dl
 WORKDIR /downloads
 ENTRYPOINT [ "vimeo-dl" ]
-
-############################################################
-
-FROM lscr.io/linuxserver/ffmpeg:9.0.2 AS with-ffmpeg
-COPY --from=build /vimeo-dl /usr/bin/vimeo-dl
-WORKDIR /downloads
-ENTRYPOINT [ "vimeo-dl" ]
-

@@ -111,7 +111,7 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 
 # After 0.4.0: resuming and combining without FFmpeg
 
-Status: proposed on 2027-01-02. Neither part is in 0.4.0.
+Status: implemented for 0.5.0. The checks with real videos are still open.
 
 ## Resuming a download
 
@@ -176,9 +176,10 @@ Status: proposed on 2027-01-02. Neither part is in 0.4.0.
 
 ### Evidence
 
-- A prototype of about 700 lines was compared with `ffmpeg -c copy` on generated files: H.264 with and without B-frames, H.265, AV1, and VP9 video with AAC or Opus audio.
+- The implementation, about 800 lines, was compared with `ffmpeg -c copy` on generated files: H.264 with and without B-frames, H.265, AV1, and VP9 video with AAC or Opus audio.
 - For AAC, every packet has the same time, size, and hash, and every decoded frame is identical.
-- Two differences, where the prototype follows the input and FFmpeg does not: the Opus start delay (6.5 ms), and the offset of a video that starts after the audio (33 ms in the test).
+- Three differences, where this code follows the input and FFmpeg does not: the Opus start delay (6.5 ms), the offset of a video that starts after the audio (33 ms in the test), and the first display time of a track that has composition offsets but no edit list.
+- Combining about 1.1 GB takes 1.3 s, and 12.3 s with FFmpeg, on the same machine.
 
 ### Alternatives
 
@@ -209,4 +210,4 @@ Status: proposed on 2027-01-02. Neither part is in 0.4.0.
 ## Open questions
 
 - Whether two manifests of the same video, requested at different times, have the same IDs, init bytes, and segment sizes. Resuming depends on it.
-- Whether the fragments of real Vimeo files start at time zero, and whether they use a box that the prototype rejects.
+- Whether the fragments of real Vimeo files start at time zero, and whether they use a box that this code rejects.

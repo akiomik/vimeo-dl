@@ -60,11 +60,13 @@ func newRootCommand() *cobra.Command {
 	flags.StringVar(&options.UserAgent, "user-agent", "", "user-agent for request")
 	flags.StringVar(&options.VideoID, "video-id", "", "video id")
 	flags.StringVar(&options.AudioID, "audio-id", "", "audio id")
-	flags.StringVar(&options.FFmpegPath, "ffmpeg-path", "", "path to the ffmpeg executable for --combine")
 	flags.StringVarP(&options.OutputFilename, "output-file-name", "o", "", "output file name")
 	flags.IntVarP(&options.Jobs, "jobs", "j", defaultJobs, "number of media requests to run at the same time")
 	flags.DurationVar(options.RequestTimeout, "request-timeout", vimeo.DefaultRequestTimeout, "maximum duration of each HTTP request (0 disables)")
-	flags.BoolVar(&options.Combine, "combine", false, "combine video and audio into a single mp4 (ffmpeg is required)")
+	flags.BoolVar(&options.Combine, "combine", false, "combine video and audio into a single mp4")
+	flags.String("ffmpeg-path", "", "")
+	// It fails only for a name that is not a flag.
+	_ = flags.MarkDeprecated("ffmpeg-path", "ffmpeg is no longer used")
 	return command
 }
 
