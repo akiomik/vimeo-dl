@@ -42,16 +42,33 @@ jobs:
     - run: go build ./...
     - run: go test ./...
 
+  # The Docker image and the Nix package bring their own Go, so they can fall
+  # behind the version in go.mod.
+  packages:
+    name: Packages
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - name: Build the Docker image
+      run: docker build --target no-ffmpeg .
+    - name: Build the Nix package
+      run: |
+        docker run --rm -v "$PWD:/src:ro" nixos/nix:2.36.1 \
+          nix --extra-experimental-features 'nix-command flakes' \
+          build --no-link --print-build-logs path:/src
+
   build:
     name: CI
-    needs: [linux, windows]
+    needs: [linux, windows, packages]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-    - name: Require both platforms
+    - name: Require every job
       env:
         LINUX_RESULT: ${{ needs.linux.result }}
         WINDOWS_RESULT: ${{ needs.windows.result }}
+        PACKAGES_RESULT: ${{ needs.packages.result }}
       run: |
         test "$LINUX_RESULT" = success
         test "$WINDOWS_RESULT" = success
+        test "$PACKAGES_RESULT" = success
