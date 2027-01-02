@@ -44,7 +44,9 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 - A worker writes straight to the segment's own range in the staged track file. Sizes are known in advance, so no ordering, reassembly, or per-segment staging file is needed.
 - Invariant: a worker never writes outside its range. A longer response is an error, and its extra bytes are not written.
 - A segment is complete only when exactly its size was written. A retry rewrites the same range from the start.
-- Retried, with exponential backoff and jitter: connection errors, short bodies, and HTTP 408, 429, 500, 502, 503, 504. `Retry-After` is honoured up to a limit.
+- Retried: connection errors, short bodies, and HTTP 408, 429, 500, 502, 503, 504.
+- Retries are bounded. Each segment gets 5 attempts in total, with exponential backoff and jitter up to 10 s between attempts. A `Retry-After` of up to 60 s replaces the backoff; a longer one ends the retries.
+- Running out of attempts is a permanent error. It reports the last cause and the number of attempts.
 - Not retried: other HTTP errors, HTML bodies, oversized bodies, and local write errors.
 - The first permanent error cancels the other workers. The command reports that error, not the cancellations it caused.
 - Track files are published only after every segment is complete, as today.
@@ -89,6 +91,7 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 
 ## Acceptance
 
+- A server that always answers 503 ends the command after the last attempt, with that status in the message.
 - The track files are byte-identical for 1, 4, and 16 jobs on the synthetic server, including when responses are delayed, truncated, or fail once.
 - An oversized response never changes a neighbouring range.
 - The table above is measured again with the real implementation. A result close to the v0.3.3 column means the queue is not working and blocks the release.
