@@ -2,6 +2,7 @@ package mp4
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/md5"
 	"encoding/binary"
@@ -201,6 +202,7 @@ func TestMuxMatchesFFmpeg(t *testing.T) {
 // fragmented describes a synthetic track. Every sample is 4 bytes.
 type fragmented struct {
 	traks     int
+	scale     uint32 // movie timescale; the track always has testTimescale
 	entry     string // kind of the sample entry
 	edits     []byte // edts box
 	tables    []byte // extra boxes in stbl
@@ -240,7 +242,7 @@ func (f fragmented) bytes() []byte {
 		box("mdia", box("mdhd", words(0, 0, 0, testTimescale, 0, 0)), box("minf", tables)))
 	data := box("ftyp", []byte("isom\x00\x00\x00\x00"))
 	data = append(data, box("moov",
-		box("mvhd", words(0, 0, 0, testTimescale, 0), make([]byte, 76), words(2)),
+		box("mvhd", words(0, 0, 0, cmp.Or(f.scale, testTimescale), 0), make([]byte, 76), words(2)),
 		bytes.Repeat(trak, max(f.traks, 1)),
 		box("mvex", box("trex", words(0, 9, 1, 0, 4, 0))))...)
 	number := byte(0)
@@ -281,11 +283,25 @@ func simple() fragmented {
 	return fragmented{fragments: []fragment{{durations: []uint32{10, 10}}, {start: 20, durations: []uint32{10}}}}
 }
 
-func TestMuxKeepsTiming(t *testing.T) {
-	edts := func(rows ...uint32) []byte {
-		return box("edts", box("elst", words(append([]uint32{0, uint32(len(rows) / 3)}, rows...)...)))
+func edts(rows ...uint32) []byte {
+	return box("edts", box("elst", words(append([]uint32{0, uint32(len(rows) / 3)}, rows...)...)))
+}
+
+const normal = 1 << 16 // playback rate
+
+func TestMuxConvertsEditsToTheSharedTimescale(t *testing.T) {
+	// The audio file counts edits in units of 2 ms, the combined one in 1 ms.
+	audio := fragmented{scale: 500, edits: edts(20, 0xffffffff, normal, 5, 0, normal), fragments: simple().fragments}
+	file, err := mux(t, simple().bytes(), audio.bytes())
+	if err != nil {
+		t.Fatal(err)
 	}
-	const normal = 1 << 16
+	if got, want := fmt.Sprint(readPlayed(t, file)[1].edits), "[{40 -1 65536} {10 0 65536}]"; got != want {
+		t.Errorf("edits = %s, want %s", got, want)
+	}
+}
+
+func TestMuxKeepsTiming(t *testing.T) {
 	for name, tc := range map[string]struct {
 		input fragmented
 		want  string // decode time+composition of every sample, then the edits
@@ -298,6 +314,8 @@ func TestMuxKeepsTiming(t *testing.T) {
 		"absolute offset": {fragmented{fragments: []fragment{{durations: []uint32{10}, baseOffset: true}, {start: 10, durations: []uint32{10}, baseOffset: true}}}, "0+0 10+0 | 20"},
 		"cut start": {fragmented{edits: edts(0, 5, normal), fragments: simple().fragments},
 			"-5+0 5+0 15+0 | 25 from 5"},
+		"cut end": {fragmented{edits: edts(10, 0, normal), fragments: simple().fragments},
+			"0+0 10+0 20+0 | 10 from 0"},
 		"late start": {fragmented{edits: edts(40, 0xffffffff, normal, 0, 0, normal), fragments: simple().fragments},
 			"0+0 10+0 20+0 | 40 from -1, 30 from 0"},
 		"reordered": {fragmented{edits: edts(0, 10, normal), fragments: []fragment{{durations: []uint32{10, 10, 10}, compositions: []uint32{10, 20, 0}}}},

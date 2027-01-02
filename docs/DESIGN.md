@@ -168,7 +168,7 @@ Status: implemented for 0.5.0. The checks with real videos are still open.
 - `internal/mp4` has one function: two fragmented track files in, one MP4 out. It uses only the standard library.
 - It reads the `moof` boxes into a list of samples, writes one `moov` with the sample tables in front, and copies the sample bytes, interleaved by time. Nothing is decoded.
 - The codec description (`stsd`) is copied as it is, so the code does not depend on the codec.
-- Edit lists are kept: they cut the priming samples of AAC and Opus and place a track that starts late. Only the duration of the last edit is filled in, because fragmented files leave it at zero.
+- Edit lists are kept: they cut the priming samples of AAC and Opus and place a track that starts late. A last duration of zero, which fragmented files use because the length is not known yet, is filled in.
 - The roll distance of audio, which a player needs for a clean start after seeking, is kept for the whole track. Other sample groups are dropped.
 - Anything unexpected is an error before the output is published: encrypted media, more than one track per file, overlapping fragments, a first fragment that does not start at zero, or samples outside the file. The message says that running without `--combine` keeps the separate files.
 - `--combine` stops using FFmpeg. `--ffmpeg-path` is accepted, does nothing, and prints that it is deprecated.

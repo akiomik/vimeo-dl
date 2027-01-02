@@ -106,14 +106,10 @@ func table(kind string, version byte, rows int, values []uint32) []byte {
 	return box(kind, data)
 }
 
-func buildMovie(tracks []*track, mediaOffset int64, wide bool) ([]byte, error) {
-	boxes, err := children(tracks[0].movie)
-	if err != nil {
-		return nil, err
-	}
+func movieTimescale(boxes []boxData) (uint32, error) {
 	header, err := find(boxes, "mvhd")
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	r := reader{data: header}
 	if version, _ := r.versionFlags(); version == 1 {
@@ -123,7 +119,23 @@ func buildMovie(tracks []*track, mediaOffset int64, wide bool) ([]byte, error) {
 	}
 	timescale := r.u32()
 	if r.failed || timescale == 0 {
-		return nil, fmt.Errorf("invalid mvhd")
+		return 0, fmt.Errorf("invalid mvhd")
+	}
+	return timescale, nil
+}
+
+func buildMovie(tracks []*track, mediaOffset int64, wide bool) ([]byte, error) {
+	boxes, err := children(tracks[0].movie)
+	if err != nil {
+		return nil, err
+	}
+	header, err := find(boxes, "mvhd")
+	if err != nil {
+		return nil, err
+	}
+	timescale, err := movieTimescale(boxes)
+	if err != nil {
+		return nil, err
 	}
 
 	var parts [][]byte
@@ -160,10 +172,10 @@ type edit struct {
 	rate     uint32
 }
 
-// edits returns the edit list of the track with the duration of the last row
-// filled in. A fragmented file leaves it at zero, because the duration is not
-// known when the header is written. An edit can also cut the start, such as the
-// priming samples of AAC.
+// edits returns the edit list of the track, with durations in the given movie
+// timescale. A fragmented file usually leaves the last duration at zero, because
+// it is not known when the header is written. Zero means until the end. An edit
+// can also cut the start, such as the priming samples of AAC.
 func (t *track) edits(timescale uint32) ([]edit, error) {
 	boxes, err := children(t.movie)
 	if err != nil {
@@ -174,6 +186,10 @@ func (t *track) edits(timescale uint32) ([]edit, error) {
 	for _, s := range t.samples {
 		end = max(end, decode+int64(s.composition)+int64(s.duration))
 		decode += int64(s.duration)
+	}
+	own, err := movieTimescale(boxes)
+	if err != nil {
+		return nil, err
 	}
 	edits := []edit{{rate: 1 << 16}}
 	if payload, err := find(boxes, "trak", "edts", "elst"); err == nil {
@@ -196,7 +212,13 @@ func (t *track) edits(timescale uint32) ([]edit, error) {
 	if last.start < 0 || last.start > end {
 		return nil, fmt.Errorf("invalid elst")
 	}
-	last.duration = rescale(uint64(end-last.start), t.timescale, timescale)
+	toEnd := last.duration == 0
+	for i := range edits {
+		edits[i].duration = rescale(edits[i].duration, own, timescale)
+	}
+	if toEnd {
+		last.duration = rescale(uint64(end-last.start), t.timescale, timescale)
+	}
 	return edits, nil
 }
 
