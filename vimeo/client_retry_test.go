@@ -82,12 +82,14 @@ func TestDownloadSizedExhaustsRetriesWithoutPublishingPartialSegment(t *testing.
 	defer server.Close()
 	resourceURL, _ := url.Parse(server.URL + "/segment.m4s")
 	output := bytes.NewBufferString("prefix:")
-	err := NewClient().DownloadSized(resourceURL, output, 4)
-	if err == nil || !strings.Contains(err.Error(), "after 3 attempts") {
+	client := NewClient()
+	client.wait = func(context.Context, time.Duration) error { return nil }
+	err := client.DownloadSized(resourceURL, output, 4)
+	if err == nil || !strings.Contains(err.Error(), "after 5 attempts") {
 		t.Fatalf("error = %v, want bounded retry failure", err)
 	}
-	if got := requests.Load(); got != 3 {
-		t.Fatalf("requests = %d, want 3 attempts", got)
+	if got := requests.Load(); got != 5 {
+		t.Fatalf("requests = %d, want 5 attempts", got)
 	}
 	if got := output.String(); got != "prefix:" {
 		t.Fatalf("output = %q, want no partial segment", got)
@@ -242,5 +244,115 @@ func TestDownloadSizedContextReportsCancellationDuringPublish(t *testing.T) {
 	err := NewClient().DownloadSizedContext(ctx, resourceURL, output, 4)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("download error = %v, want cancellation during output publication", err)
+	}
+}
+
+func TestDownloadSizedRetriesTemporaryStatus(t *testing.T) {
+	for _, status := range []int{408, 429, 500, 502, 503, 504} {
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if requests.Add(1) == 1 {
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(status)
+				return
+			}
+			w.Write([]byte("ABCD"))
+		}))
+		var delays []time.Duration
+		client := NewClient()
+		client.wait = func(_ context.Context, delay time.Duration) error {
+			delays = append(delays, delay)
+			return nil
+		}
+		resourceURL, _ := url.Parse(server.URL + "/segment.m4s")
+		var output bytes.Buffer
+		err := client.DownloadSized(resourceURL, &output, 4)
+		server.Close()
+		if err != nil || output.String() != "ABCD" || requests.Load() != 2 {
+			t.Errorf("HTTP %d: output = %q, requests = %d, error = %v; want one complete segment after two requests", status, output.String(), requests.Load(), err)
+		}
+		if len(delays) != 1 || delays[0] != 7*time.Second {
+			t.Errorf("HTTP %d: delays = %v, want the 7 s the server asked for", status, delays)
+		}
+	}
+}
+
+func TestDownloadSizedReportsLastStatusWhenAttemptsRunOut(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	client := NewClient()
+	client.wait = func(context.Context, time.Duration) error { return nil }
+	resourceURL, _ := url.Parse(server.URL + "/segment.m4s")
+	var output bytes.Buffer
+	err := client.DownloadSized(resourceURL, &output, 4)
+	if err == nil || !strings.Contains(err.Error(), "after 5 attempts") || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("error = %v, want HTTP 503 after 5 attempts", err)
+	}
+	if got := requests.Load(); got != 5 {
+		t.Fatalf("requests = %d, want 5", got)
+	}
+}
+
+func TestDownloadSizedStopsWhenServerAsksForLongWait(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Retry-After", "61")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	resourceURL, _ := url.Parse(server.URL + "/segment.m4s")
+	var output bytes.Buffer
+	err := NewClient().DownloadSized(resourceURL, &output, 4)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 429") || requests.Load() != 1 {
+		t.Fatalf("error = %v, requests = %d; want HTTP 429 after one request", err, requests.Load())
+	}
+}
+
+func TestDownloadSizedStopsWaitingOnCancellation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	resourceURL, _ := url.Parse(server.URL + "/segment.m4s")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := NewClient().DownloadSizedContext(ctx, resourceURL, io.Discard, 4)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 10*time.Second {
+		t.Fatalf("error = %v after %v, want the wait to stop with the context", err, time.Since(start))
+	}
+}
+
+func TestRetryDelayGrowsWithinBounds(t *testing.T) {
+	for attempt, limit := range map[int]time.Duration{
+		1: 500 * time.Millisecond, 2: time.Second, 3: 2 * time.Second, 4: 4 * time.Second, 9: 10 * time.Second,
+	} {
+		for range 100 {
+			if delay := retryDelay(attempt, errors.New("short body")); delay < limit/2 || delay > limit {
+				t.Fatalf("attempt %d: delay = %v, want between %v and %v", attempt, delay, limit/2, limit)
+			}
+		}
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	for value, want := range map[string]time.Duration{
+		"":                              0,
+		"-1":                            0,
+		"soon":                          0,
+		"12":                            12 * time.Second,
+		"Sat, 02 Jan 2027 03:04:35 GMT": 30 * time.Second,
+		"Sat, 02 Jan 2027 03:00:00 GMT": 0,
+	} {
+		if got := parseRetryAfter(value, now); got != want {
+			t.Errorf("parseRetryAfter(%q) = %v, want %v", value, got, want)
+		}
 	}
 }

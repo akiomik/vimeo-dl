@@ -22,12 +22,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +38,10 @@ import (
 
 const (
 	maxManifestBytes   = 64 << 20
-	maxSegmentAttempts = 3
+	maxSegmentAttempts = 5
+	firstRetryDelay    = 500 * time.Millisecond
+	maxRetryDelay      = 10 * time.Second
+	maxRetryAfter      = 60 * time.Second
 	// DefaultRequestTimeout bounds a single manifest or segment request, including its body.
 	DefaultRequestTimeout = 30 * time.Minute
 )
@@ -63,9 +68,34 @@ func (e *RequestError) Error() string {
 
 func (e *RequestError) Unwrap() error { return e.Err }
 
+// StatusError is a response with a status code outside the 2xx range.
+type StatusError struct {
+	StatusCode int
+	// RetryAfter is the wait the server asked for, or zero.
+	RetryAfter time.Duration
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("HTTP %d %s", e.StatusCode, http.StatusText(e.StatusCode))
+}
+
+// temporary reports whether the same request may succeed later.
+func (e *StatusError) temporary() bool {
+	switch e.StatusCode {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusBadGateway,
+		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return e.RetryAfter <= maxRetryAfter
+	}
+	return false
+}
+
 type Client struct {
 	Client    *http.Client
 	UserAgent string
+
+	// wait replaces the delay between attempts in tests.
+	wait func(context.Context, time.Duration) error
 }
 
 func NewClient() *Client {
@@ -94,7 +124,10 @@ func (c *Client) get(ctx context.Context, resourceURL *url.URL) (*http.Response,
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		res.Body.Close()
-		return nil, fmt.Errorf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode))
+		return nil, &StatusError{
+			StatusCode: res.StatusCode,
+			RetryAfter: parseRetryAfter(res.Header.Get("Retry-After"), time.Now()),
+		}
 	}
 
 	return res, nil
@@ -240,15 +273,50 @@ func (c *Client) DownloadSizedContext(ctx context.Context, resourceURL *url.URL,
 			}
 			return err
 		}
-		timer := time.NewTimer(time.Duration(attempt) * 100 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
+		wait := c.wait
+		if wait == nil {
+			wait = waitContext
+		}
+		if err := wait(ctx, retryDelay(attempt, err)); err != nil {
+			return err
 		}
 	}
 	return errors.New("segment retry limit reached")
+}
+
+// retryDelay returns the wait after a failed attempt, counted from 1. It doubles
+// every time and is shortened at random by up to half, so that clients which
+// failed together do not come back together.
+func retryDelay(attempt int, err error) time.Duration {
+	delay := min(firstRetryDelay<<(attempt-1), maxRetryDelay)
+	delay -= rand.N(delay/2 + 1)
+	var statusErr *StatusError
+	if errors.As(err, &statusErr) {
+		delay = max(delay, statusErr.RetryAfter)
+	}
+	return delay
+}
+
+func waitContext(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// parseRetryAfter reads both forms of the header: seconds and an HTTP date.
+func parseRetryAfter(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.ParseUint(value, 10, 31); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return max(date.Sub(now), 0)
+	}
+	return 0
 }
 
 type writeErrorRecorder struct {
@@ -271,7 +339,9 @@ func (c *Client) downloadSegmentOnce(ctx context.Context, resourceURL *url.URL, 
 	res, err := c.get(ctx, resourceURL)
 	if err != nil {
 		var requestErr *RequestError
-		return errors.As(err, &requestErr) && ctx.Err() == nil && !errors.Is(err, context.Canceled), fmt.Errorf("segment request failed: %w", err)
+		var statusErr *StatusError
+		retryable := errors.As(err, &requestErr) || (errors.As(err, &statusErr) && statusErr.temporary())
+		return retryable && ctx.Err() == nil && !errors.Is(err, context.Canceled), fmt.Errorf("segment request failed: %w", err)
 	}
 	defer res.Body.Close()
 	if isHTML(res.Header.Get("Content-Type")) {
