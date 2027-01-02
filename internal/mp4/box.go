@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"math/bits"
 )
 
 type boxData struct {
@@ -124,6 +125,9 @@ func movieTimescale(boxes []boxData) (uint32, error) {
 	return timescale, nil
 }
 
+// buildMovie writes the index. Edits and track durations count in the movie
+// timescale, and the one of the video can be as coarse as its frame rate. The
+// timescale of the audio samples replaces it, so that no sound is cut off.
 func buildMovie(tracks []*track, mediaOffset int64, wide bool) ([]byte, error) {
 	boxes, err := children(tracks[0].movie)
 	if err != nil {
@@ -133,10 +137,7 @@ func buildMovie(tracks []*track, mediaOffset int64, wide bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	timescale, err := movieTimescale(boxes)
-	if err != nil {
-		return nil, err
-	}
+	timescale := tracks[len(tracks)-1].timescale
 
 	var parts [][]byte
 	var longest uint64
@@ -158,9 +159,10 @@ func buildMovie(tracks []*track, mediaOffset int64, wide bool) ([]byte, error) {
 	}
 	// mvhd: creation, modification, timescale, duration, then 76 fixed bytes
 	// and the next track ID.
-	if header, err = withDuration(header, 1, longest); err != nil || len(header) < 4 {
+	if header, err = withDuration(header, 1, longest); err != nil || len(header) < 24 {
 		return nil, fmt.Errorf("invalid mvhd")
 	}
+	binary.BigEndian.PutUint32(header[20:], timescale)
 	binary.BigEndian.PutUint32(header[len(header)-4:], uint32(len(tracks)+1))
 	return box("moov", append([][]byte{box("mvhd", header)}, parts...)...), nil
 }
@@ -233,8 +235,15 @@ func editList(edits []edit) []byte {
 	return box("elst", data)
 }
 
+// rescale rounds up, so that an edit never ends before its last sample.
 func rescale(value uint64, from, to uint32) uint64 {
-	return uint64(math.Round(float64(value) / float64(from) * float64(to)))
+	high, low := bits.Mul64(value, uint64(to))
+	low, carry := bits.Add64(low, uint64(from)-1, 0)
+	if high += carry; high >= uint64(from) {
+		return math.MaxUint64
+	}
+	result, _ := bits.Div64(high, low, uint64(from))
+	return result
 }
 
 // withDuration rewrites mvhd, tkhd or mdhd as version 1 with a new duration.
@@ -300,6 +309,10 @@ func (t *track) buildTrack(edits []edit, duration uint64, mediaOffset int64, wid
 					return nil, err
 				}
 				parts = append(parts, part)
+				// The roll distance counts only together with an edit list.
+				if child.kind == "tkhd" && t.roll != nil && count(inner, "edts") == 0 {
+					parts = append(parts, box("edts", editList(edits)))
+				}
 			}
 			return box(kind, parts...), nil
 		}
