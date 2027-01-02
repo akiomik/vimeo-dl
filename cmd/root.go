@@ -23,9 +23,12 @@ import (
 	"time"
 
 	"github.com/akiomik/vimeo-dl/config"
-	"github.com/akiomik/vimeo-dl/vimeo"
+	"github.com/akiomik/vimeo-dl/internal/vimeo"
 	"github.com/spf13/cobra"
 )
+
+// defaultJobs fills a typical connection without asking much of the server.
+const defaultJobs = 4
 
 var (
 	input          string
@@ -35,6 +38,7 @@ var (
 	ffmpegPath     string
 	outputFilename string
 	combine        bool
+	jobs           int
 	requestTimeout time.Duration
 )
 
@@ -46,7 +50,7 @@ var rootCmd = &cobra.Command{
 		if err := runDownloadContext(cmd.Context(), downloadOptions{
 			Input: input, UserAgent: userAgent, VideoID: videoId,
 			AudioID: audioId, FFmpegPath: ffmpegPath, OutputFilename: outputFilename, Combine: combine,
-			RequestTimeout: &requestTimeout,
+			Jobs: jobs, RequestTimeout: &requestTimeout,
 		}); err != nil {
 			fmt.Println("Error:", err.Error())
 			os.Exit(1)
@@ -62,6 +66,7 @@ func init() {
 	rootCmd.Flags().StringVarP(&audioId, "audio-id", "", "", "audio id")
 	rootCmd.Flags().StringVarP(&ffmpegPath, "ffmpeg-path", "", "", "path to the ffmpeg executable for --combine")
 	rootCmd.Flags().StringVarP(&outputFilename, "output-file-name", "o", "", "output file name")
+	rootCmd.Flags().IntVarP(&jobs, "jobs", "j", defaultJobs, "number of media requests to run at the same time")
 	rootCmd.Flags().DurationVar(&requestTimeout, "request-timeout", vimeo.DefaultRequestTimeout, "maximum duration of each HTTP request (0 disables)")
 	rootCmd.Flags().BoolVarP(&combine, "combine", "", false, "combine video and audio into a single mp4 (ffmpeg is required)")
 	rootCmd.MarkFlagRequired("input")

@@ -21,6 +21,9 @@ stays inside the argument. Signed manifest URLs can expire; obtain a fresh one
 if the request returns an HTTP error. The tool does not print signed media URLs.
 Each manifest or media request has a 30-minute timeout by default; use
 `--request-timeout` to adjust it (or `--request-timeout=0` to disable it).
+Up to 4 media requests run at the same time; use `--jobs` to change the number.
+A request that fails for a temporary reason is repeated, up to 5 attempts in
+total.
 Interrupting the command stops active requests and FFmpeg and removes staged files.
 On filesystems with POSIX permissions, downloaded media is readable only by the
 current user.
@@ -75,6 +78,7 @@ Flags:
       --ffmpeg-path string         path to the ffmpeg executable for --combine
   -h, --help                       help for vimeo-dl
   -i, --input string               url for master.json or playlist.json (required)
+  -j, --jobs int                   number of media requests to run at the same time (default 4)
   -o, --output-file-name string    output file name
       --request-timeout duration   maximum duration of each HTTP request (0 disables) (default 30m0s)
       --user-agent string          user-agent for request

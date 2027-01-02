@@ -18,11 +18,16 @@ import (
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "vimeo", "testdata", name))
+	data, err := os.ReadFile(filepath.Join("..", "internal", "vimeo", "testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func runDownload(options downloadOptions) error {
+	options.Jobs = defaultJobs
+	return runDownloadContext(context.Background(), options)
 }
 
 func assertNoOutputOrTemp(t *testing.T, directory string) {
@@ -59,7 +64,7 @@ func TestRunDownloadContextCancelsAndCleansStaging(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- runDownloadContext(ctx, downloadOptions{
-			Input: server.URL + "/manifest/master.json", OutputFilename: filepath.Join(directory, "result"),
+			Input: server.URL + "/manifest/master.json", OutputFilename: filepath.Join(directory, "result"), Jobs: 1,
 		})
 	}()
 	select {

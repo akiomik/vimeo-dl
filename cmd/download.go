@@ -28,7 +28,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/akiomik/vimeo-dl/vimeo"
+	"github.com/akiomik/vimeo-dl/internal/vimeo"
 )
 
 type downloadOptions struct {
@@ -39,6 +39,7 @@ type downloadOptions struct {
 	FFmpegPath     string
 	OutputFilename string
 	Combine        bool
+	Jobs           int
 	RequestTimeout *time.Duration
 }
 
@@ -52,13 +53,12 @@ type publishedFile struct {
 	info os.FileInfo
 }
 
-func runDownload(options downloadOptions) error {
-	return runDownloadContext(context.Background(), options)
-}
-
 func runDownloadContext(ctx context.Context, options downloadOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if options.Jobs < 1 {
+		return errors.New("--jobs must be at least 1")
 	}
 	if options.RequestTimeout != nil && *options.RequestTimeout < 0 {
 		return errors.New("--request-timeout must not be negative")
@@ -81,7 +81,7 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 	if options.UserAgent != "" {
 		client.UserAgent = options.UserAgent
 	}
-	manifest, err := client.GetMasterJsonContext(ctx, manifestURL)
+	manifest, err := client.GetManifest(ctx, manifestURL)
 	if err != nil {
 		return err
 	}
@@ -96,19 +96,12 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 		}
 		name = manifest.ClipId
 	}
-	selectedVideoID := options.VideoID
-	if selectedVideoID == "" {
-		selectedVideoID = manifest.FindMaximumBitrateVideo().Id
-	}
 	includeAudio := len(manifest.Audio) > 0
 	if options.Combine && !includeAudio {
 		return errors.New("--combine was requested but the manifest has no audio track")
 	}
-	selectedAudioID := options.AudioID
-	if includeAudio && selectedAudioID == "" {
-		selectedAudioID = manifest.FindMaximumBitrateAudio().Id
-	}
-	if err := manifest.ValidateForDownload(manifestURL, selectedVideoID, selectedAudioID, includeAudio); err != nil {
+	plan, err := manifest.Plan(options.VideoID, options.AudioID)
+	if err != nil {
 		return err
 	}
 
@@ -143,40 +136,22 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 	}
 	defer os.RemoveAll(stagingDirectory)
 
-	fmt.Println("Downloading video")
-	videoTemp, err := downloadToTemp(stagingDirectory, func(output io.Writer) error {
-		return manifest.CreateVideoFileContext(ctx, output, manifestURL, selectedVideoID, client)
-	})
+	fmt.Println("Downloading")
+	temporary, err := fetchToTemp(ctx, client, plan, stagingDirectory, options.Jobs)
 	if err != nil {
 		return err
 	}
 	if !includeAudio {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return publishFilesContext(ctx, stagedFile{videoTemp, videoFinal})
-	}
-	fmt.Println("Downloading audio")
-	audioTemp, err := downloadToTemp(stagingDirectory, func(output io.Writer) error {
-		return manifest.CreateAudioFileContext(ctx, output, manifestURL, selectedAudioID, client)
-	})
-	if err != nil {
-		return err
+		return publishFilesContext(ctx, stagedFile{temporary[0], videoFinal})
 	}
 	if !options.Combine {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return publishFilesContext(ctx, stagedFile{videoTemp, videoFinal}, stagedFile{audioTemp, audioFinal})
+		return publishFilesContext(ctx, stagedFile{temporary[0], videoFinal}, stagedFile{temporary[1], audioFinal})
 	}
 	combinedTemp, err := reserveTemp(stagingDirectory)
 	if err != nil {
 		return err
 	}
-	if err := combineVideoAndAudioContext(ctx, ffmpegPath, videoTemp, audioTemp, combinedTemp); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
+	if err := combineVideoAndAudioContext(ctx, ffmpegPath, temporary[0], temporary[1], combinedTemp); err != nil {
 		return err
 	}
 	return publishFilesContext(ctx, stagedFile{combinedTemp, combinedFinal})
@@ -193,28 +168,34 @@ func ensureAbsent(filename string) error {
 	return nil
 }
 
-func downloadToTemp(directory string, write func(io.Writer) error) (string, error) {
-	file, err := os.CreateTemp(directory, "*.mp4")
-	if err != nil {
-		return "", err
-	}
-	temporary := file.Name()
-	success := false
-	defer func() {
-		if !success {
-			os.Remove(temporary)
+// fetchToTemp downloads the planned tracks to files in directory and returns
+// their paths, video first. The caller removes the directory.
+func fetchToTemp(ctx context.Context, client *vimeo.Client, plan *vimeo.Plan, directory string, jobs int) ([]string, error) {
+	var paths []string
+	var files []*os.File
+	var outputs []vimeo.Output
+	closeFiles := func() error {
+		var errs []error
+		for _, file := range files {
+			errs = append(errs, file.Close())
 		}
-	}()
-	writeErr := write(file)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return "", writeErr
+		files = nil
+		return errors.Join(errs...)
 	}
-	if closeErr != nil {
-		return "", closeErr
+	defer closeFiles()
+	for _, track := range plan.Tracks() {
+		file, err := os.CreateTemp(directory, "*.mp4")
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, file.Name())
+		files = append(files, file)
+		outputs = append(outputs, vimeo.Output{Track: track, Writer: file})
 	}
-	success = true
-	return temporary, nil
+	if err := client.Fetch(ctx, outputs, jobs); err != nil {
+		return nil, err
+	}
+	return paths, closeFiles()
 }
 
 func reserveTemp(directory string) (string, error) {
