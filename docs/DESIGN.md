@@ -111,7 +111,7 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 
 # After 0.4.0: resuming and combining without FFmpeg
 
-Status: implemented for 0.5.0. The checks with real videos are still open.
+Status: released as 0.5.0 on 2027-01-02.
 
 ## Resuming a download
 
@@ -208,9 +208,95 @@ Status: implemented for 0.5.0. The checks with real videos are still open.
 - Combine: packets and decoded frames equal those of `ffmpeg -c copy` for generated AAC files, from the start and after a seek.
 - Combine: Opus keeps its priming cut and its roll distance.
 - Combine: malformed input returns an error. It does not crash, loop, or allocate without a limit.
-- On real videos, before the release: the combined file plays in QuickTime Player, VLC, and a browser, and matches `ffmpeg -c copy`.
+- On a real video, before the release: the combined file matches `ffmpeg -c copy`, and AVFoundation, which QuickTime Player and Safari use, reads it to its end. Done. VLC 3.0 played generated files. No other browser was tried.
 
-## Open questions
+## Answered with a real video
 
-- Whether two manifests of the same video, requested at different times, have the same IDs, init bytes, and segment sizes. Resuming depends on it.
-- Whether the fragments of real Vimeo files start at time zero, and whether they use a box that this code rejects.
+One public video, on 2027-01-02:
+
+- Two manifests requested 31 minutes apart have the same IDs, init bytes, and segment sizes. If they ever differ, the command refuses to continue.
+- The fragments start at time zero, and no box is rejected.
+
+# Releasing without a check by hand
+
+Status: the tests are in CI. Releasing without a check by hand is proposed.
+
+## Problem
+
+- 0.4.0 and 0.5.0 each waited for a check by hand, on a Mac, with a real video.
+- That check found two faults that CI had let through. It also needs a person, a signed URL, and 1.5 GB of downloads, so it is done once per release and not for every change.
+
+## What CI missed, and what finds it now
+
+The first two faults were reproduced with the old versions. For the last two, the tests below were run against the code before the fix, and they fail.
+
+| Fault | Found by | In CI now |
+| --- | --- | --- |
+| #37: one HTTP 503 and the combined file has no sound (up to 0.3.0) | A user | The fetch and download tests since 0.3.1: failed audio requests are repeated or end the command. |
+| The Docker image and the Nix package do not build (0.3.3) | Building them for 0.4.0 | The Packages job, since 0.4.0. |
+| The last 17 ms of sound are cut (before 0.5.0) | The Mac | The comparison with FFmpeg |
+| Players by Apple drop 2112 samples (before 0.5.0) | The Mac | The comparison with FFmpeg, and AVFoundation on a macOS runner |
+
+- Neither of the last two needed a real video or a Mac. They needed an input that counts time like Vimeo does, and a comparison of everything that FFmpeg writes, not only of the packets.
+
+## Decision
+
+- CI decides about everything that depends on a change. A release needs a green CI and nothing by hand.
+- What depends on Vimeo does not decide about a release. It can break a released version on any day, so a check on the day of the release does not prevent it.
+
+| Checked by hand for 0.4.0 or 0.5.0 | Now |
+| --- | --- |
+| 1, 4, and 8 jobs finish with identical files | CI, with a local server |
+| 4 jobs are faster than 1 | CI checks that the jobs run at the same time. The gain depends on the connection. |
+| Stop a download, continue with another URL, compare with an uninterrupted run | CI, with the built program, which is killed or interrupted |
+| Two manifests 31 minutes apart describe the same media | Vimeo. Answered once. A difference is an error, not a broken file. |
+| The combined file equals `ffmpeg -c copy`: times, data, sample groups, decoded frames | CI on Linux, with six combinations of codecs and timescales. For Opus sound, where FFmpeg changes the start, the input is the reference. |
+| AVFoundation reads the whole file | CI on macOS, for `main` and for a release |
+| The server does not throttle 4 jobs | Vimeo. Measure again only when the default changes. |
+| A URL without `base64_init=1` works | Vimeo. Answered once. An unusable answer is an error. |
+| Race detector, 32-bit build, fuzzing (run by hand while developing) | CI. The fuzz test runs every week, because what it finds is a matter of luck. |
+| The release files have the right version and a clean commit | The release workflow, before it publishes |
+
+- The release workflow calls the same CI and publishes only after all of it passed.
+- When a fault gets past CI, the first step is a test that fails because of it.
+- Code that starts to use a part of Vimeo's data which no test input has begins with recording that part, without pictures and sound, as a test input.
+
+### How other projects do it
+
+| Project | Regression tests |
+| --- | --- |
+| [FFmpeg](https://ffmpeg.org/fate.html) | Reference files with checksums of packets and frames, and a collection of sample files. |
+| [NewPipe Extractor](https://teamnewpipe.github.io/documentation/05_Mock_tests/) | CI answers requests from recorded responses, so that a change at the service does not fail it. Developers record them again by hand. |
+| youtube-dl | Separate sets for the core and for downloads from real sites. A failed download does not fail CI. |
+| dash-mpd (Rust) | Downloads from real servers and checks the result with FFprobe. Many of these tests are skipped in CI. |
+
+### Time
+
+Seconds on the runners of GitHub, from single runs on 2027-01-02. The jobs run side by side.
+
+| Job | Before | After | Added |
+| --- | --- | --- | --- |
+| Linux | 26 | 107 | Installing FFmpeg 19, comparing and the race detector 24, 32-bit tests 18 |
+| Packages | 103 | 103 | Nothing |
+| Windows | 64 | 39 | Two process tests, below 1. It is faster because of what was cached. |
+| macOS | - | 40 to 49 | All of it; 16 of it compile and run the AVFoundation check |
+
+- A pull request takes about 2 minutes, as before. The tests for the command take 3 s on a developer's machine.
+- The macOS job runs for `main`, every week, and for a release, and not for pull requests. Its wait for a runner was between 0 and more than 15 minutes on that day, after which GitHub gives up. The fault that it finds also fails on Linux.
+- A release that could not get a macOS runner publishes nothing and can be started again.
+
+### Alternatives
+
+| Option | Result |
+| --- | --- |
+| Keep the check by hand for every release | Rejected. It finds a fault only after the merge, and what it found does not need it. |
+| Download a real video in CI | Rejected. It needs a signed URL from a web page, and it fails when Vimeo or the network does, whatever the change is. |
+| Download a real video every week, as a watch | Rejected for now. It has the same needs, and a change at Vimeo that matters shows as an error to the users, because the command refuses what it does not know. |
+| Store FFmpeg's results instead of running FFmpeg | Kept for one pair of files, which also covers Windows. For all six it is more to maintain, and it would hide a change in FFmpeg. |
+| Play the file in VLC and browsers in CI | Rejected for now. They have shown no fault that FFmpeg and AVFoundation did not. |
+
+### What remains
+
+- The test inputs count time like the files from Vimeo and have the same edit list. The rest of the structure of a real file was never recorded. Files of a kind that was not seen, for example with Opus, may differ.
+- A fault that leaves times, data, sample groups, and both players unaffected is not found.
+- A change at Vimeo is found by its users.

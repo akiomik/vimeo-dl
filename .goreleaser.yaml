@@ -8,3 +8,6 @@ builds:
       - darwin
       - linux
       - windows
+    hooks:
+      post:
+        - bash scripts/check-build.sh "{{ .Path }}" "{{ .Target }}" "{{ .Version }}"

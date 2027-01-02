@@ -547,10 +547,15 @@ func TestMuxStopsOnCancellation(t *testing.T) {
 }
 
 func FuzzMux(f *testing.F) {
-	f.Add(readFixture(f, "video.mp4"))
-	f.Add(readFixture(f, "audio.mp4"))
+	for _, name := range []string{"video.mp4", "audio.mp4", "vimeo-video.mp4", "vimeo-audio.mp4"} {
+		f.Add(readFixture(f, name))
+	}
 	f.Add(simple().bytes())
 	plain := simple().bytes()
+	// A few bytes can claim the largest number of samples, and such inputs would
+	// take up all of the time.
+	defer func(limit int) { maxSamples = limit }(maxSamples)
+	maxSamples = 1 << 12
 	f.Fuzz(func(t *testing.T, input []byte) {
 		file, err := mux(t, input, plain)
 		if err != nil {

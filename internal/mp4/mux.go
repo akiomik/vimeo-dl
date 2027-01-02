@@ -16,11 +16,13 @@ import (
 const (
 	// maxMetadataSize bounds the moov and moof boxes that are read into memory.
 	maxMetadataSize = 16 << 20
-	// maxSamples is enough for three days at 60 frames per second.
-	maxSamples = 1 << 24
 	// maxIndexSize is above the largest index that maxSamples allows.
 	maxIndexSize = 1 << 30
 )
+
+// maxSamples is enough for three days at 60 frames per second. Only the fuzz
+// test lowers it.
+var maxSamples = 1 << 24
 
 // Mux reads two fragmented MP4 files, each with one track, and writes one MP4
 // file with both tracks and the index in front of the media data.

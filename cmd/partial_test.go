@@ -31,6 +31,7 @@ type mediaServer struct {
 	token    string
 	allowed  int // media requests until the token expires; negative for no limit
 	requests []string
+	stalled  chan struct{} // if set, the token does not expire: the server stops answering, and says so here
 }
 
 const segmentsPerTrack = 4
@@ -61,13 +62,18 @@ func serveMedia(t *testing.T) *mediaServer {
 	return serveClip(t, tracks)
 }
 
+// testTrack is a file that internal/mp4/testdata/README.md describes.
+func testTrack(name string) string {
+	return filepath.Join("..", "internal", "mp4", "testdata", name+".mp4")
+}
+
 // serveMP4 serves real tracks, and also returns what combining them gives.
-func serveMP4(t *testing.T) (*mediaServer, string) {
+func serveMP4(t *testing.T, video, audio string) (*mediaServer, string) {
 	t.Helper()
 	tracks := clip{}
 	var files []string
-	for _, id := range []string{"video", "audio"} {
-		data, err := os.ReadFile(filepath.Join("..", "internal", "mp4", "testdata", id+".mp4"))
+	for id, path := range []string{video, audio} {
+		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,14 +87,13 @@ func serveMP4(t *testing.T) (*mediaServer, string) {
 			parts[len(parts)-1] += rest[:size]
 			rest = rest[size:]
 		}
-		tracks[id] = parts
+		tracks[[]string{"high", "sound"}[id]] = parts
 	}
 	var combined bytes.Buffer
-	video, audio := strings.NewReader(files[0]), strings.NewReader(files[1])
-	if err := mp4.Mux(t.Context(), &combined, video, audio, video.Size(), audio.Size()); err != nil {
+	if err := mp4.Mux(t.Context(), &combined, strings.NewReader(files[0]), strings.NewReader(files[1]), int64(len(files[0])), int64(len(files[1]))); err != nil {
 		t.Fatal(err)
 	}
-	tracks["high"], tracks["poor"], tracks["sound"] = tracks["video"], tracks["video"], tracks["audio"]
+	tracks["poor"] = tracks["high"]
 	return serveClip(t, tracks), combined.String()
 }
 
@@ -123,6 +128,14 @@ func serveClip(t *testing.T, tracks clip) *mediaServer {
 			return
 		}
 		if s.allowed == 0 {
+			if s.stalled != nil {
+				close(s.stalled)
+				s.stalled = nil
+				s.mu.Unlock()
+				<-r.Context().Done()
+				s.mu.Lock()
+				return
+			}
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -360,7 +373,7 @@ func TestDownloadSaysHowToContinue(t *testing.T) {
 func combine(o *downloadOptions) { o.Combine = true }
 
 func TestDownloadCombinesAfterContinuing(t *testing.T) {
-	server, want := serveMP4(t)
+	server, want := serveMP4(t, testTrack("video"), testTrack("audio"))
 	base := filepath.Join(t.TempDir(), "result")
 	server.sign("old", 1)
 	if err := server.download(base, io.Discard, combine); err == nil {
