@@ -235,7 +235,7 @@ The first two faults were reproduced with the old versions. For the last two, th
 | #37: one HTTP 503 and the combined file has no sound (up to 0.3.0) | A user | The fetch and download tests since 0.3.1: failed audio requests are repeated or end the command. |
 | The Docker image and the Nix package do not build (0.3.3) | Building them for 0.4.0 | The Packages job, since 0.4.0. |
 | The last 17 ms of sound are cut (before 0.5.0) | The Mac | The comparison with FFmpeg |
-| Players by Apple drop 2112 samples (before 0.5.0) | The Mac | The comparison with FFmpeg, and AVFoundation on a macOS runner |
+| Players by Apple drop 2112 samples (before 0.5.0) | The Mac | The comparison with FFmpeg |
 
 - Neither of the last two needed a real video or a Mac. They needed an input that counts time like Vimeo does, and a comparison of everything that FFmpeg writes, not only of the packets.
 
@@ -251,7 +251,7 @@ The first two faults were reproduced with the old versions. For the last two, th
 | Stop a download, continue with another URL, compare with an uninterrupted run | CI, with the built program, which is killed or interrupted |
 | Two manifests 31 minutes apart describe the same media | Vimeo. Answered once. A difference is an error, not a broken file. |
 | The combined file equals `ffmpeg -c copy`: times, data, sample groups, decoded frames | CI on Linux, with six combinations of codecs and timescales. For Opus sound, where FFmpeg changes the start, the input is the reference. |
-| AVFoundation reads the whole file | CI on macOS, for `main` and for a release |
+| AVFoundation reads the whole file | Not checked. See the alternatives. |
 | The server does not throttle 4 jobs | Vimeo. Measure again only when the default changes. |
 | A URL without `base64_init=1` works | Vimeo. Answered once. An unusable answer is an error. |
 | Race detector, 32-bit build, fuzzing (run by hand while developing) | CI. The fuzz test runs every week, because what it finds is a matter of luck. |
@@ -279,11 +279,8 @@ Seconds on the runners of GitHub, from single runs on 2027-01-02. The jobs run s
 | Linux | 26 | 107 | Installing FFmpeg 19, comparing and the race detector 24, 32-bit tests 18 |
 | Packages | 103 | 103 | Nothing |
 | Windows | 64 | 39 | Two process tests, below 1. It is faster because of what was cached. |
-| macOS | - | 40 to 49 | All of it; 16 of it compile and run the AVFoundation check |
 
 - A pull request takes about 2 minutes, as before. The tests for the command take 3 s on a developer's machine.
-- The macOS job runs for `main`, every week, and for a release, and not for pull requests. Its wait for a runner was between 0 and more than 15 minutes on that day, after which GitHub gives up. The fault that it finds also fails on Linux.
-- A release that could not get a macOS runner publishes nothing and can be started again.
 
 ### Alternatives
 
@@ -293,10 +290,11 @@ Seconds on the runners of GitHub, from single runs on 2027-01-02. The jobs run s
 | Download a real video in CI | Rejected. It needs a signed URL from a web page, and it fails when Vimeo or the network does, whatever the change is. |
 | Download a real video every week, as a watch | Rejected for now. It has the same needs, and a change at Vimeo that matters shows as an error to the users, because the command refuses what it does not know. |
 | Store FFmpeg's results instead of running FFmpeg | Kept for one pair of files, which also covers Windows. For all six it is more to maintain, and it would hide a change in FFmpeg. |
-| Play the file in VLC and browsers in CI | Rejected for now. They have shown no fault that FFmpeg and AVFoundation did not. |
+| Run the tests on macOS, and read the file with AVFoundation | Tried and removed. The program has no code of its own for macOS, and CI still compiles it for macOS. The tests on Linux fail for each of the two faults on its own. A job waited more than 15 minutes for a runner and was then canceled by GitHub, which can happen to a weekly run too. |
+| Play the file in VLC and browsers in CI | Rejected for now. They have shown no fault that the comparison with FFmpeg did not. |
 
 ### What remains
 
 - The test inputs count time like the files from Vimeo and have the same edit list. The rest of the structure of a real file was never recorded. Files of a kind that was not seen, for example with Opus, may differ.
-- A fault that leaves times, data, sample groups, and both players unaffected is not found.
+- No player by Apple is tested. A fault that only shows there is a file that plays well with FFmpeg and has the same times, data, and sample groups as the one from FFmpeg. None is known.
 - A change at Vimeo is found by its users.
