@@ -9,34 +9,47 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
-// These tests run the command as its own process, from a manifest URL to the
-// file that a user plays. They are what allows a release without a check by
-// hand; see docs/DESIGN.md.
+// These tests build the program and run it, from a manifest URL to the file
+// that a user plays. They are what allows a release without a check by hand;
+// see docs/DESIGN.md.
 
-const commandMarker = "VIMEO_DL_TEST_COMMAND"
+var programDirectory string
 
-// TestMain is the command itself when a test starts this binary again.
 func TestMain(m *testing.M) {
-	if os.Getenv(commandMarker) != "" {
-		Execute()
-		return
+	code := m.Run()
+	if programDirectory != "" {
+		os.RemoveAll(programDirectory)
 	}
-	os.Exit(m.Run())
+	os.Exit(code)
 }
+
+var buildProgram = sync.OnceValues(func() (string, error) {
+	directory, err := os.MkdirTemp("", "vimeo-dl-test")
+	if err != nil {
+		return "", err
+	}
+	programDirectory = directory
+	program := filepath.Join(directory, "vimeo-dl.exe") // Windows needs the extension
+	if output, err := exec.Command("go", "build", "-o", program, "..").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%w: %s", err, output)
+	}
+	return program, nil
+})
 
 func command(t *testing.T, arguments ...string) (*exec.Cmd, *bytes.Buffer) {
 	t.Helper()
-	program, err := os.Executable()
+	program, err := buildProgram()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var messages bytes.Buffer
 	process := exec.CommandContext(t.Context(), program, arguments...)
-	process.Env = append(os.Environ(), commandMarker+"=1")
 	process.Stderr = &messages
 	return process, &messages
 }
@@ -128,29 +141,36 @@ func TestCommandCombinesLikeFFmpeg(t *testing.T) {
 			want := filepath.Join(t.TempDir(), "ffmpeg.mp4")
 			tool(t, "ffmpeg", "-i", video, "-i", audio, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", want)
 
-			tracks := "va"
-			if tc.audio[1] == "libopus" {
-				// FFmpeg moves the start of Opus by its 6.5 ms of priming samples.
-				// This command follows the input.
-				tracks = "v"
-			}
-			for _, track := range strings.Split(tracks, "") {
+			packets := func(file, track string) string {
 				// The duration is left out: that of the last packet follows the input.
-				packets := func(file string) string {
-					return tool(t, "ffprobe", "-select_streams", track, "-show_packets", "-show_data_hash", "md5", "-of", "csv", "-show_entries",
-						"packet=pts_time,dts_time,size,flags,data_hash:packet_side_data=skip_samples,discard_padding", file)
+				return tool(t, "ffprobe", "-select_streams", track, "-show_packets", "-show_data_hash", "md5", "-of", "csv",
+					"-show_entries", "packet=pts_time,dts_time,size,flags,data_hash:packet_side_data=skip_samples,discard_padding", file)
+			}
+			tracks := []string{"v", "a"}
+			if slices.Contains(tc.audio, "libopus") {
+				// FFmpeg moves the start of Opus by its 6.5 ms of priming samples and
+				// drops the last packet. This command follows the input, so the input
+				// is the reference.
+				tracks = tracks[:1]
+				sound := func(file string) string { return tool(t, "ffmpeg", "-i", file, "-map", "0:a", "-f", "md5", "-") }
+				// In the fragmented input, FFprobe does not show that 312 samples are cut.
+				played := strings.Replace(packets(got, "a"), ",Skip Samples,312,0,0,0", "", 1)
+				compareLines(t, "a packets", played, packets(audio, "a"))
+				if got, want := sound(got), sound(audio); got != want {
+					t.Errorf("decoded sound = %s, want %s", got, want)
 				}
+			} else if got, want := sampleGroups(t, got), sampleGroups(t, want); got != want {
+				t.Errorf("sample groups = %s, want %s", got, want)
+			}
+			for _, track := range tracks {
 				frames := func(file, start string) string {
 					return tool(t, "ffmpeg", "-ss", start, "-i", file, "-map", "0:"+track, "-f", "framemd5", "-")
 				}
-				compareLines(t, track+" packets", packets(got), packets(want))
+				compareLines(t, track+" packets", packets(got, track), packets(want, track))
 				compareLines(t, track+" frames", frames(got, "0"), frames(want, "0"))
 				// At 24 frames per second this is the start of a frame. FFmpeg rounds
 				// other times differently in files that count in frames.
 				compareLines(t, track+" frames after a seek", frames(got, "0.625"), frames(want, "0.625"))
-			}
-			if got, want := sampleGroups(t, got), sampleGroups(t, want); got != want && tracks == "va" {
-				t.Errorf("sample groups = %s, want %s", got, want)
 			}
 		})
 	}
