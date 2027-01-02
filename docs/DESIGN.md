@@ -82,12 +82,10 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 
 ## Order of work
 
-1. Retry transient HTTP statuses in the current code. This is a bug fix and can ship alone as a patch release.
-2. Introduce the plan, with no change in behaviour.
-3. Replace the sequential download with the worker queue; add `--jobs` and progress.
-4. Add the positional argument and move messages to stderr.
-5. Move the package to `internal/` and delete the unused wrappers.
-6. Release as 0.4.0. In this project `x` in `0.x.y` marks breaking changes.
+1. Done (#104): retry transient HTTP statuses in the current code. This is a bug fix and can ship alone as a patch release.
+2. Done: introduce the plan, replace the sequential download with the worker queue, add `--jobs`, and move the package to `internal/`.
+3. Add progress and the positional argument, and move messages to stderr.
+4. Release as 0.4.0. In this project `x` in `0.x.y` marks breaking changes.
 
 ## Acceptance
 

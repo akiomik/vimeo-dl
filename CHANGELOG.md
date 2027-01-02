@@ -8,6 +8,15 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+### Added
+
+- Add `-j`, `--jobs` to set how many media requests run at the same time.
+
+### Changed
+
+- Download up to 4 segments at the same time, across video and audio, instead of one after another.
+- **Breaking:** The Go package `github.com/akiomik/vimeo-dl/vimeo` is now internal. Only the command is supported.
+
 ### Fixed
 
 - Retry a media segment after a temporary HTTP error (408, 429, 500, 502, 503, 504) instead of discarding the whole download. Each segment gets up to 5 attempts with growing delays, and a `Retry-After` of up to 60 seconds is respected.
