@@ -8,7 +8,7 @@ Status: accepted on 2027-01-02. The order of work below shows what is done.
 - Each segment therefore costs a full round trip, and the whole download is limited to the speed the server gives to one response.
 - Local work is not the bottleneck. With no network delay, v0.3.3 stores 660 MB in about 1.7 s, and the FFmpeg stream copy of a 299 MB video takes 0.3 s or less.
 - One HTTP 429, 502, or 503 on any segment ends the download and discards everything fetched so far. Only connection errors and short bodies are retried.
-- Nothing is printed between "Downloading video" and the end of the track.
+- v0.3.3 prints nothing between "Downloading video" and the end of the track.
 
 ### Measurements
 
@@ -57,7 +57,7 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 - Added: `-j, --jobs N`, named after `make -j`.
 - Added: the manifest URL as a positional argument. `-i` stays as an alias.
 - Changed: progress and errors go to stderr. Stdout stays empty.
-- Progress shows bytes done out of the known total. It is redrawn only when stderr is a terminal.
+- Progress shows the bytes of complete segments out of the known total. It is redrawn only when stderr is a terminal; otherwise the total is printed once.
 
 ### Go API
 
@@ -84,7 +84,7 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 
 1. Done (#104): retry transient HTTP statuses in the current code. This is a bug fix and can ship alone as a patch release.
 2. Done: introduce the plan, replace the sequential download with the worker queue, add `--jobs`, and move the package to `internal/`.
-3. Add progress and the positional argument, and move messages to stderr.
+3. Done: add progress and the positional argument, and move messages to stderr.
 4. Release as 0.4.0. In this project `x` in `0.x.y` marks breaking changes.
 
 ## Acceptance

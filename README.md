@@ -9,7 +9,7 @@ manifest.
 ## Usage
 
 ```sh
-vimeo-dl --combine -i "${MASTER_JSON_URL}"
+vimeo-dl --combine "${MASTER_JSON_URL}"
 ```
 
 The input must be a `master.json` or `playlist.json` playback manifest URL,
@@ -24,6 +24,7 @@ Each manifest or media request has a 30-minute timeout by default; use
 Up to 4 media requests run at the same time; use `--jobs` to change the number.
 A request that fails for a temporary reason is repeated, up to 5 attempts in
 total.
+Progress and errors are written to standard error.
 Interrupting the command stops active requests and FFmpeg and removes staged files.
 On filesystems with POSIX permissions, downloaded media is readable only by the
 current user.
@@ -33,12 +34,12 @@ current user.
 ```sh
 # Download a video as ${clip_id}-video.mp4 (1080p).
 # The highest bitrate track is automatically selected.
-vimeo-dl -i "https://skyfire.vimeocdn.com/xxx/yyy/live-archive/video/240p,360p,540p,720p,1080p/master.json?base64_init=1&query_string_ranges=1"
+vimeo-dl "https://skyfire.vimeocdn.com/xxx/yyy/live-archive/video/240p,360p,540p,720p,1080p/master.json?base64_init=1&query_string_ranges=1"
 ```
 
 ```sh
 # Download a video as ${clip_id}-video.mp4 (720p) with the specified user-agent.
-vimeo-dl -i "https://skyfire.vimeocdn.com/xxx/yyy/live-archive/video/240p,360p,540p,720p,1080p/master.json?base64_init=1&query_string_ranges=1" \
+vimeo-dl "https://skyfire.vimeocdn.com/xxx/yyy/live-archive/video/240p,360p,540p,720p,1080p/master.json?base64_init=1&query_string_ranges=1" \
          --video-id "720p" \
          --user-agent "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/84.0.4147.89 Safari/537.36"
 # you can use jq command to list available formats associated ids (https://jqlang.org)
@@ -47,20 +48,20 @@ curl -s $URL | jq '[.video[] | {id, height, width, codecs}] | sort_by(.height)'
 
 ```sh
 # Download a video as ${clip_id}.mp4.
-vimeo-dl -i "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
+vimeo-dl "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
          --video-id "b83d0f9d" \
          --audio-id "b83d0f9d" \
          --combine
 
 # Download a video as my-video-file-name.mp4.
-vimeo-dl -i "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
+vimeo-dl "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
          --video-id "b83d0f9d" \
          --audio-id "b83d0f9d" \
          --combine \
          --output-file-name "my-video-file-name"
 
 # The combine option is equivalent to the following command.
-vimeo-dl -i "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
+vimeo-dl "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9d,da44206b,f34fd50d,f9ebc26f/master.json?base64_init=1" \
          --video-id "b83d0f9d" \
          --audio-id "b83d0f9d"
 ffmpeg -i ${clip_id}-video.mp4 -i ${clip_id}-audio.mp4 -c copy ${clip_id}.mp4
@@ -70,14 +71,14 @@ ffmpeg -i ${clip_id}-video.mp4 -i ${clip_id}-audio.mp4 -c copy ${clip_id}.mp4
 
 ```
 Usage:
-  vimeo-dl [flags]
+  vimeo-dl [flags] URL
 
 Flags:
       --audio-id string            audio id
       --combine                    combine video and audio into a single mp4 (ffmpeg is required)
       --ffmpeg-path string         path to the ffmpeg executable for --combine
   -h, --help                       help for vimeo-dl
-  -i, --input string               url for master.json or playlist.json (required)
+  -i, --input string               url for master.json or playlist.json (same as the URL argument)
   -j, --jobs int                   number of media requests to run at the same time (default 4)
   -o, --output-file-name string    output file name
       --request-timeout duration   maximum duration of each HTTP request (0 disables) (default 30m0s)
@@ -90,7 +91,7 @@ Go does not run `ffmpeg` when it is found implicitly in the current directory.
 If `ffmpeg.exe` is beside `vimeo-dl.exe` on Windows, select it explicitly:
 
 ```powershell
-.\vimeo-dl.exe --combine --ffmpeg-path ".\ffmpeg.exe" -i "$env:MASTER_JSON_URL"
+.\vimeo-dl.exe --combine --ffmpeg-path ".\ffmpeg.exe" "$env:MASTER_JSON_URL"
 ```
 
 Alternatively, install FFmpeg in an absolute `PATH` directory and run the
@@ -144,6 +145,6 @@ Use the image and choose an output name inside the mounted downloads directory:
 ```sh
 mkdir -p downloads
 docker run --rm -v "$(pwd)/downloads:/downloads" vimeo-dl \
-  --combine -i "${MASTER_JSON_URL}" --output-file-name "my-video"
+  --combine "${MASTER_JSON_URL}" --output-file-name "my-video"
 ```
 

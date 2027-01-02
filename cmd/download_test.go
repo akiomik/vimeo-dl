@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,7 @@ func fixture(t *testing.T, name string) []byte {
 
 func runDownload(options downloadOptions) error {
 	options.Jobs = defaultJobs
+	options.Messages = io.Discard
 	return runDownloadContext(context.Background(), options)
 }
 
@@ -64,7 +66,7 @@ func TestRunDownloadContextCancelsAndCleansStaging(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- runDownloadContext(ctx, downloadOptions{
-			Input: server.URL + "/manifest/master.json", OutputFilename: filepath.Join(directory, "result"), Jobs: 1,
+			Input: server.URL + "/manifest/master.json", OutputFilename: filepath.Join(directory, "result"), Jobs: 1, Messages: io.Discard,
 		})
 	}()
 	select {

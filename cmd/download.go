@@ -41,6 +41,7 @@ type downloadOptions struct {
 	Combine        bool
 	Jobs           int
 	RequestTimeout *time.Duration
+	Messages       io.Writer
 }
 
 type stagedFile struct {
@@ -136,17 +137,32 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 	}
 	defer os.RemoveAll(stagingDirectory)
 
-	fmt.Println("Downloading")
-	temporary, err := fetchToTemp(ctx, client, plan, stagingDirectory, options.Jobs)
+	var total int64
+	for _, track := range plan.Tracks() {
+		total += track.Size
+	}
+	progress := startProgress(options.Messages, total)
+	temporary, err := fetchToTemp(ctx, client, plan, stagingDirectory, options.Jobs, progress.add)
+	progress.finish()
 	if err != nil {
 		return err
 	}
+	publish := func(files ...stagedFile) error {
+		if err := publishFilesContext(ctx, files...); err != nil {
+			return err
+		}
+		for _, file := range files {
+			fmt.Fprintln(options.Messages, "Saved", file.final)
+		}
+		return nil
+	}
 	if !includeAudio {
-		return publishFilesContext(ctx, stagedFile{temporary[0], videoFinal})
+		return publish(stagedFile{temporary[0], videoFinal})
 	}
 	if !options.Combine {
-		return publishFilesContext(ctx, stagedFile{temporary[0], videoFinal}, stagedFile{temporary[1], audioFinal})
+		return publish(stagedFile{temporary[0], videoFinal}, stagedFile{temporary[1], audioFinal})
 	}
+	fmt.Fprintln(options.Messages, "Combining video and audio")
 	combinedTemp, err := reserveTemp(stagingDirectory)
 	if err != nil {
 		return err
@@ -154,7 +170,7 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 	if err := combineVideoAndAudioContext(ctx, ffmpegPath, temporary[0], temporary[1], combinedTemp); err != nil {
 		return err
 	}
-	return publishFilesContext(ctx, stagedFile{combinedTemp, combinedFinal})
+	return publish(stagedFile{combinedTemp, combinedFinal})
 }
 
 func ensureAbsent(filename string) error {
@@ -170,7 +186,7 @@ func ensureAbsent(filename string) error {
 
 // fetchToTemp downloads the planned tracks to files in directory and returns
 // their paths, video first. The caller removes the directory.
-func fetchToTemp(ctx context.Context, client *vimeo.Client, plan *vimeo.Plan, directory string, jobs int) ([]string, error) {
+func fetchToTemp(ctx context.Context, client *vimeo.Client, plan *vimeo.Plan, directory string, jobs int, progress func(int64)) ([]string, error) {
 	var paths []string
 	var files []*os.File
 	var outputs []vimeo.Output
@@ -192,7 +208,7 @@ func fetchToTemp(ctx context.Context, client *vimeo.Client, plan *vimeo.Plan, di
 		files = append(files, file)
 		outputs = append(outputs, vimeo.Output{Track: track, Writer: file})
 	}
-	if err := client.Fetch(ctx, outputs, jobs); err != nil {
+	if err := client.Fetch(ctx, outputs, jobs, progress); err != nil {
 		return nil, err
 	}
 	return paths, closeFiles()
