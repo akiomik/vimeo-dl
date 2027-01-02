@@ -23,7 +23,16 @@ Synthetic HTTPS (HTTP/2) server on localhost, 1 MB video and 100 KB audio segmen
 
 The implementation matches the prototype. Without a rate limit it takes 2.8 s, 1.5 s, and 0.9 s with 4, 8, and 16 jobs, and 10.4 s with 1 job.
 
-Not measured: a real Vimeo CDN. Its per-response speed and its tolerance for parallel requests are unknown.
+Measured on 2027-01-02 on a real Vimeo CDN, with one public video of 312.7 s:
+
+| Size | 1 job | 4 jobs | 8 jobs |
+| --- | --- | --- | --- |
+| 756 MB | 70.2 | 75.6, 67.2 | 67.3 |
+| 30 MB | 48.5 (first run), 4.7 | 3.6, 2.8 | not run |
+
+- No request failed or was repeated, none returned 429, and all outputs of one size were identical.
+- The large file reached 10 to 11 MB/s with any number of jobs, so the connection or the server limits it and more jobs do not help.
+- The small file, where waiting takes a larger share, was faster with 4 jobs.
 
 ## Decision
 
@@ -79,8 +88,6 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 
 - Finding the manifest from a video page, signing in, cookies, and DRM.
 - HLS (`.m3u8`) input.
-- Resuming a failed run. Signed URLs change between runs, so resuming needs its own rule for matching old data to a new manifest. Fixed offsets leave room to add it.
-- Muxing without FFmpeg.
 
 ## Order of work
 
@@ -95,9 +102,111 @@ manifest JSON -> plan -> fetch -> mux (FFmpeg, --combine only) -> publish
 - The track files are byte-identical for 1, 4, and 16 jobs on the synthetic server, including when responses are delayed, truncated, or fail once.
 - An oversized response never changes a neighbouring range.
 - The table above is measured again with the real implementation. A result close to the v0.3.3 column means the queue is not working and blocks the release.
-- On a real video, before the release: 1, 4, and 8 jobs finish, and the time and the number of 429 responses are recorded. The default is lowered if 4 jobs are throttled.
+- On a real video, before the release: 1, 4, and 8 jobs finish, and the time and the number of 429 responses are recorded. The default is lowered if 4 jobs are throttled. Done: nothing was throttled, and the default stays at 4.
 
 ## Open questions
 
-- Whether the command may add `base64_init=1` and `query_string_ranges=1` itself when they are missing. The README asks users to do it. It has to be tried on a real signed URL first.
+- Whether the command may add `base64_init=1` and `query_string_ranges=1` itself when they are missing. The README asks users to do it. One real video worked without them on 2027-01-02, with the same output. Others have not been tried.
 - Whether a 403 in the middle of a download means an expired URL. If it does, the message should say so.
+
+# After 0.4.0: resuming and combining without FFmpeg
+
+Status: proposed on 2027-01-02. Neither part is in 0.4.0.
+
+## Resuming a download
+
+### Problem
+
+- A download that stops halfway loses everything: an expired signed URL, a lost connection, Ctrl-C, or a crash.
+- A new manifest URL has different signatures, so old data cannot be matched by URL.
+
+### Behaviour
+
+- Running the command again with the same output name continues the download. The manifest URL may be a new one.
+- There is no new option. The state is deleted with the directory `NAME.part`.
+- HTTP 401, 403, and 410 say that the URL may have expired and that a new one continues the download.
+
+### Design
+
+- `NAME.part/` next to the output replaces the randomly named staging directory. It holds the track files and a text file `state`.
+- First line of `state`: the plan digest. It is the SHA-256 of the manifest's `clip_id` and, for each track, its kind, its `id`, the init bytes, and every segment size in order. URLs, CDN hosts, and signatures are left out.
+- The IDs say which encoding of which video it is. Init bytes and sizes alone describe the format, and two different videos could share them. If Vimeo changed an ID between two manifests, the command would refuse to continue, not mix data.
+- Each complete segment appends one line: track kind, segment number, and the SHA-256 of its bytes. The hash is computed while the segment is written.
+- On start, every listed segment is read back and compared with its hash. A match is kept. Anything else is fetched again. This covers a cut last line, data that did not reach the disk before a power loss, and edited files, without calling `fsync` per segment.
+- A digest that does not match is an error that names the directory. Nothing is deleted or overwritten. It happens when the output name is reused for another video or another quality.
+- `NAME.part` is removed after the outputs are published, or when a run ends without one complete segment. Otherwise it is kept, and the command says so.
+- One run owns the directory from opening `state` until the outputs are published and the directory is removed. It holds an operating system lock on `state`, which ends with the process, so a crash leaves nothing to clean up. A second run with the same name stops with an error.
+- The lock uses only the standard library: `flock` on Unix, and a file opened without sharing on Windows. On a file system without locks, the run continues without one.
+- Changed: interrupting the command no longer removes all staged files.
+
+### Compared with yt-dlp
+
+- yt-dlp keeps `NAME.part` and `NAME.ytdl`. The latter holds the number of the last appended fragment, and the next run continues from it for any URL with the same output name.
+- It does not check that the new URL is the same media. This design checks it, because reusing a name for another quality would otherwise join two encodings into one broken file.
+
+## Combining without FFmpeg
+
+### Problem
+
+- `--combine` is what most users want, and it fails without a separate FFmpeg installation. It also brings `--ffmpeg-path`, the lookup rules for Windows, and a second Docker image.
+- FFmpeg only copies here (`-c copy`). The inputs are always one fragmented MP4 video track and one fragmented MP4 audio track.
+
+### How other tools do it
+
+| Tool | Combining |
+| --- | --- |
+| yt-dlp | Requires FFmpeg to merge. Without it, the default format changes to one file that already has both tracks. The project publishes its own FFmpeg builds. |
+| N_m3u8DL-RE | Calls an external FFmpeg, or mkvmerge for MKV. |
+| lux, Streamlink | Call an external FFmpeg. |
+| OBS Studio | Its own MP4 writer in C, about 3,000 lines, with encoders, chapters, and recovery. |
+| mp4ff (Go library) | Reads and writes MP4 boxes. Its example joins two tracks into fragments, not into a regular MP4. |
+
+- The tools that need FFmpeg accept many containers and codecs. This one has a single input format.
+
+### Design
+
+- `internal/mp4` has one function: two fragmented track files in, one MP4 out. It uses only the standard library.
+- It reads the `moof` boxes into a list of samples, writes one `moov` with the sample tables in front, and copies the sample bytes, interleaved by time. Nothing is decoded.
+- The codec description (`stsd`) is copied as it is, so the code does not depend on the codec.
+- Edit lists are kept: they cut the priming samples of AAC and Opus and place a track that starts late. Only the duration of the last edit is filled in, because fragmented files leave it at zero.
+- The roll distance of audio, which a player needs for a clean start after seeking, is kept for the whole track. Other sample groups are dropped.
+- Anything unexpected is an error before the output is published: encrypted media, more than one track per file, overlapping fragments, a first fragment that does not start at zero, or samples outside the file. The message says that running without `--combine` keeps the separate files.
+- `--combine` stops using FFmpeg. `--ffmpeg-path` is accepted, does nothing, and prints that it is deprecated.
+- The Docker image no longer contains FFmpeg, and the Nix package no longer depends on it.
+
+### Evidence
+
+- A prototype of about 700 lines was compared with `ffmpeg -c copy` on generated files: H.264 with and without B-frames, H.265, AV1, and VP9 video with AAC or Opus audio.
+- For AAC, every packet has the same time, size, and hash, and every decoded frame is identical.
+- Two differences, where the prototype follows the input and FFmpeg does not: the Opus start delay (6.5 ms), and the offset of a video that starts after the audio (33 ms in the test).
+
+### Alternatives
+
+| Option | Result |
+| --- | --- |
+| Keep FFmpeg as a fallback | Rejected. Two ways to combine mean two behaviours to test, and a failure of the first one would be hidden. |
+| Depend on mp4ff | Rejected. The sample tables still have to be built here, and the boxes to read are few. |
+| Write a fragmented MP4 by joining the fragments | Rejected. It is shorter, but editors and some players handle fragmented files badly, and the output would change for current users. |
+| Bundle FFmpeg | Rejected. It is larger than this tool and brings its own licence and security updates. |
+
+## Order of work
+
+1. Release 0.4.0 as it is.
+2. Add resuming.
+3. Add the built-in combining and remove FFmpeg.
+4. Release both as 0.5.0. A bug found in 0.4.0 is released first, without them.
+
+## Acceptance
+
+- Resume: after a stop at any segment, a second run with other URLs requests only the missing segments, and the result is byte-identical to an uninterrupted run.
+- Resume: a damaged track file, a cut `state` file, and a manifest for another quality never produce a wrong output.
+- Resume: a second run with the same output name stops with an error while the first one is running, and continues after the first one was killed.
+- Combine: packets and decoded frames equal those of `ffmpeg -c copy` for generated AAC files, from the start and after a seek.
+- Combine: Opus keeps its priming cut and its roll distance.
+- Combine: malformed input returns an error. It does not crash, loop, or allocate without a limit.
+- On real videos, before the release: the combined file plays in QuickTime Player, VLC, and a browser, and matches `ffmpeg -c copy`.
+
+## Open questions
+
+- Whether two manifests of the same video, requested at different times, have the same IDs, init bytes, and segment sizes. Resuming depends on it.
+- Whether the fragments of real Vimeo files start at time zero, and whether they use a box that the prototype rejects.

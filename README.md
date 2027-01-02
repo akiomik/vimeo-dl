@@ -31,6 +31,18 @@ after the old one has expired. Delete the directory to start over.
 On filesystems with POSIX permissions, downloaded media is readable only by the
 current user.
 
+### Get the manifest URL
+
+1. Open the page with the video in a browser, and open the developer tools (F12).
+2. Select **Network**, filter for `playlist.json` or `master.json`, and play the
+   video.
+3. Copy the URL of the request.
+4. Add `base64_init=1` and `query_string_ranges=1` to the query string if the URL
+   does not have them.
+
+Put the URL in double quotes. Single quotes do not work in the Windows Command
+Prompt.
+
 ## Advanced Usage
 
 ```sh
@@ -67,6 +79,11 @@ vimeo-dl "https://8vod-adaptive.akamaized.net/xxx/yyy/sep/video/9f88d1ff,b83d0f9
          --video-id "b83d0f9d" \
          --audio-id "b83d0f9d"
 ffmpeg -i ${clip_id}-video.mp4 -i ${clip_id}-audio.mp4 -c copy ${clip_id}.mp4
+```
+
+```sh
+# Download every URL in a text file, one per line.
+while read -r url; do vimeo-dl --combine "$url"; done < urls.txt
 ```
 
 ## Options
@@ -109,12 +126,16 @@ Currently, Windows, macOS and linux are supported.
 
 - Download the latest release from [the release page](https://github.com/akiomik/vimeo-dl/releases/latest).
 - Extract the downloaded `.tar.gz` file.
+- Run `./vimeo-dl` in that directory, or move `vimeo-dl` to a directory in `PATH`.
 
 ### go install
 
 ```sh
 go install github.com/akiomik/vimeo-dl@latest
 ```
+
+The command is installed in the directory that `go env GOBIN` prints, or in
+`bin` below the one that `go env GOPATH` prints. Add that directory to `PATH`.
 
 ## Build
 
