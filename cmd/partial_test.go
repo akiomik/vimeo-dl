@@ -178,7 +178,8 @@ func TestDownloadNeverTrustsDamagedPartialFiles(t *testing.T) {
 	}{
 		"changed byte":       {edit("video.mp4", func(b []byte) []byte { b[len("init-high")] ^= 1; return b }), 6},
 		"changed init":       {edit("video.mp4", func(b []byte) []byte { b[0] ^= 1; return b }), 5},
-		"short track":        {edit("video.mp4", func(b []byte) []byte { return b[:len(b)-1] }), 6},
+		"short track":        {edit("video.mp4", func(b []byte) []byte { return b[:len("init-high")+1] }), 8},
+		"long track":         {edit("video.mp4", func(b []byte) []byte { return append(b, strings.Repeat("x", 99)...) }), 5},
 		"missing track":      {func(t *testing.T, d string) { os.Remove(filepath.Join(d, "video.mp4")) }, 8},
 		"cut line":           {edit("state", func(b []byte) []byte { return b[:len(b)-20] }), 6},
 		"only the header":    {edit("state", func(b []byte) []byte { return b[:bytes.IndexByte(b, '\n')] }), 8},

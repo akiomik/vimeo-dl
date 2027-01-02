@@ -113,6 +113,10 @@ func (p *partial) open(ctx context.Context) error {
 			return err
 		}
 		p.files = append(p.files, file)
+		// Nothing after the planned bytes belongs to the track.
+		if err := file.Truncate(track.Size); err != nil {
+			return err
+		}
 		p.outputs = append(p.outputs, vimeo.Output{Track: track, Writer: file, Have: make([]bool, len(track.Segments))})
 		p.complete += int64(len(track.Init))
 	}
