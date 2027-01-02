@@ -131,26 +131,35 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 			return err
 		}
 	}
-	stagingDirectory, err := os.MkdirTemp(filepath.Dir(videoFinal), ".vimeo-dl-*")
+	partial, err := openPartial(ctx, name+".part", plan)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stagingDirectory)
+	published := false
+	defer func() {
+		defer partial.close()
+		if !published && partial.resumable() {
+			fmt.Fprintf(options.Messages, "Kept the unfinished download in %s; run the command again with the same output name to continue\n", partial.directory)
+			return
+		}
+		if err := partial.remove(); err != nil {
+			fmt.Fprintln(options.Messages, "Could not remove the unfinished download:", err)
+		}
+	}()
 
-	var total int64
-	for _, track := range plan.Tracks() {
-		total += track.Size
-	}
-	progress := startProgress(options.Messages, total)
-	temporary, err := fetchToTemp(ctx, client, plan, stagingDirectory, options.Jobs, progress.add)
-	progress.finish()
-	if err != nil {
+	if err := partial.fetch(ctx, client, options.Jobs, options.Messages); err != nil {
+		var statusErr *vimeo.StatusError
+		if errors.As(err, &statusErr) && statusErr.Denied() {
+			return fmt.Errorf("%w; the URL may have expired, and a new manifest URL continues the download", err)
+		}
 		return err
 	}
+	temporary := partial.paths()
 	publish := func(files ...stagedFile) error {
 		if err := publishFilesContext(ctx, files...); err != nil {
 			return err
 		}
+		published = true
 		for _, file := range files {
 			fmt.Fprintln(options.Messages, "Saved", file.final)
 		}
@@ -163,8 +172,10 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 		return publish(stagedFile{temporary[0], videoFinal}, stagedFile{temporary[1], audioFinal})
 	}
 	fmt.Fprintln(options.Messages, "Combining video and audio")
-	combinedTemp, err := reserveTemp(stagingDirectory)
-	if err != nil {
+	combinedTemp := partial.combinedPath()
+	// It is as large as the download, so it is not kept after a failure.
+	defer os.Remove(combinedTemp)
+	if err := reserveFile(combinedTemp); err != nil {
 		return err
 	}
 	if err := combineVideoAndAudioContext(ctx, ffmpegPath, temporary[0], temporary[1], combinedTemp); err != nil {
@@ -184,46 +195,17 @@ func ensureAbsent(filename string) error {
 	return nil
 }
 
-// fetchToTemp downloads the planned tracks to files in directory and returns
-// their paths, video first. The caller removes the directory.
-func fetchToTemp(ctx context.Context, client *vimeo.Client, plan *vimeo.Plan, directory string, jobs int, progress func(int64)) ([]string, error) {
-	var paths []string
-	var files []*os.File
-	var outputs []vimeo.Output
-	closeFiles := func() error {
-		var errs []error
-		for _, file := range files {
-			errs = append(errs, file.Close())
-		}
-		files = nil
-		return errors.Join(errs...)
+// reserveFile creates an empty private file. It first removes what a stopped run
+// left, so it never writes through a link.
+func reserveFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	defer closeFiles()
-	for _, track := range plan.Tracks() {
-		file, err := os.CreateTemp(directory, "*.mp4")
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, file.Name())
-		files = append(files, file)
-		outputs = append(outputs, vimeo.Output{Track: track, Writer: file})
-	}
-	if err := client.Fetch(ctx, outputs, jobs, progress); err != nil {
-		return nil, err
-	}
-	return paths, closeFiles()
-}
-
-func reserveTemp(directory string) (string, error) {
-	file, err := os.CreateTemp(directory, "*.mp4")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := file.Close(); err != nil {
-		os.Remove(file.Name())
-		return "", err
-	}
-	return file.Name(), nil
+	return file.Close()
 }
 
 func publishFilesContext(ctx context.Context, files ...stagedFile) error {

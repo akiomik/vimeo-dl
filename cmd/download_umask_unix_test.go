@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,4 +106,53 @@ func TestRunDownloadKeepsPrivatePermissionsWithRestrictiveUmask(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFailedCombineKeepsTheTracksOnly(t *testing.T) {
+	server := serveMedia(t)
+	base := filepath.Join(t.TempDir(), "result")
+	ffmpeg := filepath.Join(t.TempDir(), "ffmpeg")
+	script := "#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then exit 0; fi\nfor argument do output=\"$argument\"; done\nprintf 'half' > \"$output\"\nexit 1\n"
+	if err := os.WriteFile(ffmpeg, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	combine := func(o *downloadOptions) { o.Combine, o.FFmpegPath = true, ffmpeg }
+	for range 2 {
+		if err := server.download(base, io.Discard, combine); err == nil {
+			t.Fatal("combining succeeded")
+		}
+		assertEntries(t, base+".part", "audio.mp4", "state", "video.mp4")
+	}
+	// A run that was killed leaves its file behind.
+	if err := os.WriteFile(filepath.Join(base+".part", "combined.mp4"), []byte("leftover"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script = strings.Replace(script, "printf 'half' > \"$output\"\nexit 1", "printf 'whole' >> \"$output\"", 1)
+	if err := os.WriteFile(ffmpeg, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.download(base, io.Discard, combine); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, base+".mp4", "whole")
+	assertEntries(t, filepath.Dir(base), "result.mp4")
+	if got, want := len(server.requests), 2*segmentsPerTrack; got != want {
+		t.Fatalf("media requests = %d, want %d", got, want)
+	}
+}
+
+func TestReserveFileDoesNotFollowLinks(t *testing.T) {
+	directory := t.TempDir()
+	other, path := filepath.Join(directory, "other"), filepath.Join(directory, "combined.mp4")
+	if err := os.WriteFile(other, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserveFile(path); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, other, "keep")
+	assertFile(t, path, "")
 }

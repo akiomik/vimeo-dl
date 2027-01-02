@@ -8,6 +8,15 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+### Added
+
+- Continue an unfinished download when the command runs again with the same output name, also with a new manifest URL. The data is kept in `NAME.part`.
+
+### Changed
+
+- Keep the downloaded data when the command fails or is interrupted. It was removed before.
+- Say that the URL may have expired when the server answers HTTP 401, 403, or 410.
+
 ## [0.4.0] - 2027-01-02
 
 This release downloads several segments at the same time. The existing options keep their meaning. Scripts that read the messages on standard output, and Go code that imports the `vimeo` package, need a change.

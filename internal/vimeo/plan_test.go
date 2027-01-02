@@ -213,3 +213,41 @@ func TestSegmentDownloadSizeAcceptsBothRangeSizeConventions(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanDigestIgnoresURLsAndNothingElse(t *testing.T) {
+	digest := func(change func(*Manifest)) Hash {
+		t.Helper()
+		track := func(id string) Track {
+			return Track{Id: id, BaseUrl: "media/", InitSegment: "AAAA", Segments: []Segment{{Url: id + "1?token=old", Size: 3}, {Url: id + "2?token=old", Size: 4}}}
+		}
+		manifest := &Manifest{ClipId: "clip", Video: []Track{track("v")}, Audio: []Track{track("a")}, url: mustParseURL(t, "https://cdn-1.example/master.json")}
+		if change != nil {
+			change(manifest)
+		}
+		plan, err := manifest.Plan("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.Digest()
+	}
+	original := digest(nil)
+	if got := digest(func(m *Manifest) {
+		m.url = mustParseURL(t, "https://cdn-2.example/other/master.json")
+		m.Video[0].BaseUrl = "elsewhere/"
+		m.Video[0].Segments[0].Url = "v1?token=new"
+	}); got != original {
+		t.Error("the digest depends on URLs")
+	}
+	for name, change := range map[string]func(*Manifest){
+		"clip ID":       func(m *Manifest) { m.ClipId = "other" },
+		"track ID":      func(m *Manifest) { m.Video[0].Id = "other" },
+		"init segment":  func(m *Manifest) { m.Video[0].InitSegment = "AAAB" },
+		"segment size":  func(m *Manifest) { m.Audio[0].Segments[1].Size = 5 },
+		"segment order": func(m *Manifest) { m.Video[0].Segments[0].Size, m.Video[0].Segments[1].Size = 4, 3 },
+		"no audio":      func(m *Manifest) { m.Audio = nil },
+	} {
+		if digest(change) == original {
+			t.Errorf("the digest does not depend on the %s", name)
+		}
+	}
+}
