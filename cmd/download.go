@@ -195,10 +195,13 @@ func ensureAbsent(filename string) error {
 	return nil
 }
 
-// reserveFile creates an empty private file, or empties the one that a stopped
-// run left.
+// reserveFile creates an empty private file. It first removes what a stopped run
+// left, so it never writes through a link.
 func reserveFile(path string) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}

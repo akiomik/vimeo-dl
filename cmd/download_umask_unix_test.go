@@ -140,3 +140,19 @@ func TestFailedCombineKeepsTheTracksOnly(t *testing.T) {
 		t.Fatalf("media requests = %d, want %d", got, want)
 	}
 }
+
+func TestReserveFileDoesNotFollowLinks(t *testing.T) {
+	directory := t.TempDir()
+	other, path := filepath.Join(directory, "other"), filepath.Join(directory, "combined.mp4")
+	if err := os.WriteFile(other, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserveFile(path); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, other, "keep")
+	assertFile(t, path, "")
+}
