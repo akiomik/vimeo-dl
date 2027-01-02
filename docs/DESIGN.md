@@ -272,7 +272,18 @@ The first two faults were reproduced with the old versions. For the last two, th
 
 ### Time
 
-TIME_TABLE
+Seconds on the runners of GitHub, from single runs on 2027-01-02. The jobs run side by side.
+
+| Job | Before | After | Added |
+| --- | --- | --- | --- |
+| Linux | 26 | 98 | Installing FFmpeg 19, comparing and the race detector 24, 32-bit tests 18 |
+| macOS | - | 49 | All of it; 16 of it compile and run the AVFoundation check |
+| Windows | 64 | 39 | Two process tests, below 1 |
+| Packages | 103 | 66 | Nothing |
+
+- Jobs that changed little differ by what was cached.
+- The macOS job waited between 7 and 10 minutes for a runner. The other jobs started within seconds. So a change takes about 2 minutes of work and, with the wait, about 10 minutes.
+- The tests for the command take 2 s on a developer's machine.
 
 ### Alternatives
 
