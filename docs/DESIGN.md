@@ -251,7 +251,7 @@ The first two faults were reproduced with the old versions. For the last two, th
 | Stop a download, continue with another URL, compare with an uninterrupted run | CI, with the built program, which is killed or interrupted |
 | Two manifests 31 minutes apart describe the same media | Vimeo. Answered once. A difference is an error, not a broken file. |
 | The combined file equals `ffmpeg -c copy`: times, data, sample groups, decoded frames | CI on Linux, with six combinations of codecs and timescales. For Opus sound, where FFmpeg changes the start, the input is the reference. |
-| AVFoundation reads the whole file | CI on macOS |
+| AVFoundation reads the whole file | CI on macOS, for `main` and for a release |
 | The server does not throttle 4 jobs | Vimeo. Measure again only when the default changes. |
 | A URL without `base64_init=1` works | Vimeo. Answered once. An unusable answer is an error. |
 | Race detector, 32-bit build, fuzzing (run by hand while developing) | CI. The fuzz test runs every week, because what it finds is a matter of luck. |
@@ -276,14 +276,14 @@ Seconds on the runners of GitHub, from single runs on 2027-01-02. The jobs run s
 
 | Job | Before | After | Added |
 | --- | --- | --- | --- |
-| Linux | 26 | 98 | Installing FFmpeg 19, comparing and the race detector 24, 32-bit tests 18 |
-| macOS | - | 49 | All of it; 16 of it compile and run the AVFoundation check |
-| Windows | 64 | 39 | Two process tests, below 1 |
-| Packages | 103 | 66 | Nothing |
+| Linux | 26 | 107 | Installing FFmpeg 19, comparing and the race detector 24, 32-bit tests 18 |
+| Packages | 103 | 103 | Nothing |
+| Windows | 64 | 39 | Two process tests, below 1. It is faster because of what was cached. |
+| macOS | - | 40 to 49 | All of it; 16 of it compile and run the AVFoundation check |
 
-- Jobs that changed little differ by what was cached.
-- The macOS job waited between 7 and 10 minutes for a runner. The other jobs started within seconds. So a change takes about 2 minutes of work and, with the wait, about 10 minutes.
-- The tests for the command take 2 s on a developer's machine.
+- A pull request takes about 2 minutes, as before. The tests for the command take 3 s on a developer's machine.
+- The macOS job runs for `main`, every week, and for a release, and not for pull requests. Its wait for a runner was between 0 and more than 15 minutes on that day, after which GitHub gives up. The fault that it finds also fails on Linux.
+- A release that could not get a macOS runner publishes nothing and can be started again.
 
 ### Alternatives
 

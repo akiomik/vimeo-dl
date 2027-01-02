@@ -47,10 +47,12 @@ jobs:
     - run: go build ./...
     - run: go test ./...
 
-  # Also plays a combined file with AVFoundation.
+  # Also plays a combined file with AVFoundation. A runner can take more than
+  # 15 minutes to start, so this decides about a release, not about a change.
   macos:
     name: macOS
-    runs-on: macos-26-intel
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: macos-latest
     steps:
     - uses: actions/checkout@v7.0.1
     - uses: actions/setup-go@v7.1.0
@@ -99,9 +101,10 @@ jobs:
         LINUX_RESULT: ${{ needs.linux.result }}
         WINDOWS_RESULT: ${{ needs.windows.result }}
         MACOS_RESULT: ${{ needs.macos.result }}
+        MACOS_WANTED: ${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
         PACKAGES_RESULT: ${{ needs.packages.result }}
       run: |
         test "$LINUX_RESULT" = success
         test "$WINDOWS_RESULT" = success
-        test "$MACOS_RESULT" = success
+        test "$MACOS_RESULT" = "$MACOS_WANTED"
         test "$PACKAGES_RESULT" = success
