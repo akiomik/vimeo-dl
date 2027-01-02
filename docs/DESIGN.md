@@ -242,7 +242,6 @@ The first two faults were reproduced with the old versions. For the last two, th
 ## Decision
 
 - CI decides about everything that depends on a change. A release needs a green CI and no check by hand of how the program behaves.
-- The tag goes on a commit of `main` for which every job succeeded, including the macOS job. A pull request skips that job, so its green CI is not enough.
 - What depends on Vimeo does not decide about a release. It can break a released version on any day, so a check on the day of the release does not prevent it.
 
 | Checked by hand for 0.4.0 or 0.5.0 | Now |
