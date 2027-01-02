@@ -8,6 +8,10 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+### Fixed
+
+- `--combine` stops with an error when a track has no header (`tkhd`). It wrote a file that does not play before. No video from Vimeo is known to have this.
+
 ## [0.5.0] - 2027-01-02
 
 This release continues unfinished downloads, and `--combine` works without FFmpeg. The existing options keep working. A build that uses the Docker target `no-ffmpeg` has to remove it.
