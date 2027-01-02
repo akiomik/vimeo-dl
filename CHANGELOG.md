@@ -8,6 +8,10 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
+This release downloads several segments at the same time. The existing options keep their meaning. Scripts that read the messages on standard output, and Go code that imports the `vimeo` package, need a change.
+
 ### Added
 
 - Add `-j`, `--jobs` to set how many media requests run at the same time.
@@ -134,7 +138,8 @@ This release rebuilds vimeo-dl with Go 1.27.5 to fix vulnerabilities in the Go s
 
 - Initial release of the Vimeo video downloader.
 
-[Unreleased]: https://github.com/akiomik/vimeo-dl/compare/v0.3.3...main
+[Unreleased]: https://github.com/akiomik/vimeo-dl/compare/v0.4.0...main
+[0.4.0]: https://github.com/akiomik/vimeo-dl/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/akiomik/vimeo-dl/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/akiomik/vimeo-dl/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/akiomik/vimeo-dl/compare/v0.3.0...v0.3.1

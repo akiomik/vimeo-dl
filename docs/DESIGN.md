@@ -21,6 +21,8 @@ Synthetic HTTPS (HTTP/2) server on localhost, 1 MB video and 100 KB audio segmen
 | 10 MB/s shared link | 100 | 23.7 | 12.1 | 11.3 | 11.1 |
 | 2 MB/s shared link | 20 | 13.7 | 11.1 | 11.1 | not run |
 
+The implementation matches the prototype. Without a rate limit it takes 2.8 s, 1.5 s, and 0.9 s with 4, 8, and 16 jobs, and 10.4 s with 1 job.
+
 Not measured: a real Vimeo CDN. Its per-response speed and its tolerance for parallel requests are unknown.
 
 ## Decision
