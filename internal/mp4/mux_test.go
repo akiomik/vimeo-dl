@@ -447,6 +447,7 @@ func TestMuxRejectsWhatItCannotKeep(t *testing.T) {
 		"outside the file":   {change(func(f *fragmented) { f.fragments[1].shift = 1 }), "outside the file"},
 		"before the file":    {change(func(f *fragmented) { f.fragments[0].shift = -10000 }), "invalid trun"},
 		"no samples":         {change(func(f *fragmented) { f.fragments = nil }), "no samples"},
+		"no track header":    {bytes.Replace(plain, []byte("tkhd"), []byte("free"), 1), "0 tkhd boxes"},
 		"no header":          {plain[bytes.Index(plain, []byte("moof"))-4:], "before moov"},
 		"cut":                {plain[:len(plain)-1], "outside the file"},
 		"empty":              {nil, "no samples"},
