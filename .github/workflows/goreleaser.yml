@@ -1,12 +1,6 @@
 name: goreleaser
 
 on:
-  pull_request:
-    branches: [ main ]
-    paths:
-      - '.github/workflows/goreleaser.yml'
-      - '.goreleaser.yaml'
-      - 'scripts/prepare-release-notes.sh'
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -20,7 +14,6 @@ jobs:
 
   goreleaser:
     needs: verify
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write

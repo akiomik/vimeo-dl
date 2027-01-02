@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"os/exec"
 	"testing"
 )
@@ -9,8 +10,11 @@ import (
 // with FFmpeg is not enough.
 func TestCommandOutputPlaysWithAVFoundation(t *testing.T) {
 	file := combineWithCommand(t, testTrack("vimeo-video"), testTrack("vimeo-audio"))
-	output, err := exec.CommandContext(t.Context(), "swift", "testdata/play.swift", file).CombinedOutput()
+	process := exec.CommandContext(t.Context(), "swift", "testdata/play.swift", file)
+	var messages bytes.Buffer
+	process.Stderr = &messages
+	output, err := process.Output()
 	if want := "playable true\nvide 23 completed\nsoun 44928 completed\n"; err != nil || string(output) != want {
-		t.Fatalf("%v: %s\nwant:\n%s", err, output, want)
+		t.Fatalf("%v: %s%s\nwant:\n%s", err, messages.String(), output, want)
 	}
 }
