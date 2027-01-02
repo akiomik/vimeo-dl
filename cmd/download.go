@@ -172,8 +172,10 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 		return publish(stagedFile{temporary[0], videoFinal}, stagedFile{temporary[1], audioFinal})
 	}
 	fmt.Fprintln(options.Messages, "Combining video and audio")
-	combinedTemp, err := reserveTemp(partial.directory)
-	if err != nil {
+	combinedTemp := partial.combinedPath()
+	// It is as large as the download, so it is not kept after a failure.
+	defer os.Remove(combinedTemp)
+	if err := reserveFile(combinedTemp); err != nil {
 		return err
 	}
 	if err := combineVideoAndAudioContext(ctx, ffmpegPath, temporary[0], temporary[1], combinedTemp); err != nil {
@@ -193,16 +195,14 @@ func ensureAbsent(filename string) error {
 	return nil
 }
 
-func reserveTemp(directory string) (string, error) {
-	file, err := os.CreateTemp(directory, combinedPrefix+"*.mp4")
+// reserveFile creates an empty private file, or empties the one that a stopped
+// run left.
+func reserveFile(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := file.Close(); err != nil {
-		os.Remove(file.Name())
-		return "", err
-	}
-	return file.Name(), nil
+	return file.Close()
 }
 
 func publishFilesContext(ctx context.Context, files ...stagedFile) error {

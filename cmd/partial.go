@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	stateName      = "state"
-	stateVersion   = "vimeo-dl-1"
-	combinedPrefix = "combined-"
+	stateName    = "state"
+	stateVersion = "vimeo-dl-1"
+	combinedName = "combined.mp4"
 	// maxStateSize is far above 200,000 lines, the most that a plan can need.
 	maxStateSize = 64 << 20
 )
@@ -217,6 +217,8 @@ func (p *partial) paths() []string {
 	return paths
 }
 
+func (p *partial) combinedPath() string { return filepath.Join(p.directory, combinedName) }
+
 func (p *partial) closeTracks() error {
 	var errs []error
 	for _, file := range p.files {
@@ -238,16 +240,7 @@ func (p *partial) close() {
 // remove deletes what this program puts in the directory, and nothing else.
 func (p *partial) remove() error {
 	p.closeTracks()
-	entries, err := os.ReadDir(p.directory)
-	if err != nil {
-		return err
-	}
-	paths := p.paths()
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), combinedPrefix) {
-			paths = append(paths, filepath.Join(p.directory, entry.Name()))
-		}
-	}
+	paths := append(p.paths(), p.combinedPath())
 	// Unix can delete the state while it is locked, which leaves no moment for
 	// another run to take it over. Windows has to close it first.
 	state := filepath.Join(p.directory, stateName)
