@@ -21,13 +21,11 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
+	"github.com/akiomik/vimeo-dl/internal/mp4"
 	"github.com/akiomik/vimeo-dl/internal/vimeo"
 )
 
@@ -36,7 +34,6 @@ type downloadOptions struct {
 	UserAgent      string
 	VideoID        string
 	AudioID        string
-	FFmpegPath     string
 	OutputFilename string
 	Combine        bool
 	Jobs           int
@@ -124,13 +121,6 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 		}
 	}
 
-	var ffmpegPath string
-	if options.Combine {
-		ffmpegPath, err = findFFmpegContext(ctx, options.FFmpegPath)
-		if err != nil {
-			return err
-		}
-	}
 	partial, err := openPartial(ctx, name+".part", plan)
 	if err != nil {
 		return err
@@ -175,11 +165,11 @@ func runDownloadContext(ctx context.Context, options downloadOptions) error {
 	combinedTemp := partial.combinedPath()
 	// It is as large as the download, so it is not kept after a failure.
 	defer os.Remove(combinedTemp)
-	if err := reserveFile(combinedTemp); err != nil {
-		return err
-	}
-	if err := combineVideoAndAudioContext(ctx, ffmpegPath, temporary[0], temporary[1], combinedTemp); err != nil {
-		return err
+	if err := combineFiles(ctx, combinedTemp, temporary[0], temporary[1]); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("combining failed: %w; run the command without --combine to save the tracks as separate files", err)
 	}
 	return publish(stagedFile{combinedTemp, combinedFinal})
 }
@@ -195,17 +185,35 @@ func ensureAbsent(filename string) error {
 	return nil
 }
 
-// reserveFile creates an empty private file. It first removes what a stopped run
-// left, so it never writes through a link.
-func reserveFile(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+func combineFiles(ctx context.Context, output, video, audio string) error {
+	var inputs [2]*os.File
+	var sizes [2]int64
+	for i, path := range []string{video, audio} {
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		inputs[i], sizes[i] = file, info.Size()
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := createPrivate(output)
 	if err != nil {
 		return err
 	}
-	return file.Close()
+	return errors.Join(mp4.Mux(ctx, file, inputs[0], inputs[1], sizes[0], sizes[1]), file.Close())
+}
+
+// createPrivate first removes what a stopped run left, so it never writes
+// through a link.
+func createPrivate(path string) (*os.File, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 }
 
 func publishFilesContext(ctx context.Context, files ...stagedFile) error {
@@ -298,96 +306,4 @@ func removeIfUnchanged(file publishedFile) {
 	if err == nil && os.SameFile(file.info, current) {
 		os.Remove(file.path)
 	}
-}
-
-func findFFmpeg(configuredPath string) (string, error) {
-	return findFFmpegContext(context.Background(), configuredPath)
-}
-
-func findFFmpegContext(ctx context.Context, configuredPath string) (string, error) {
-	var path string
-	var err error
-	if configuredPath != "" {
-		path, err = filepath.Abs(configuredPath)
-		if err != nil {
-			return "", fmt.Errorf("invalid --ffmpeg-path: %w", err)
-		}
-	} else {
-		path, err = exec.LookPath("ffmpeg")
-		if errors.Is(err, exec.ErrDot) {
-			return "", errors.New("ffmpeg was found only through the current directory; pass --ffmpeg-path with the intended executable path or install ffmpeg in an absolute PATH directory")
-		}
-		if err != nil {
-			return "", fmt.Errorf("ffmpeg is required for --combine: %w", err)
-		}
-	}
-	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := exec.CommandContext(checkCtx, path, "-version").Run(); err != nil {
-		if checkCtx.Err() != nil {
-			return "", fmt.Errorf("ffmpeg version check stopped: %w", checkCtx.Err())
-		}
-		return "", fmt.Errorf("ffmpeg cannot run: %w", err)
-	}
-	return path, nil
-}
-
-const maxFFmpegErrorBytes = 4096
-
-type ffmpegErrorOutput struct {
-	mu   sync.Mutex
-	tail []byte
-}
-
-func (o *ffmpegErrorOutput) Write(data []byte) (int, error) {
-	written := len(data)
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if written >= maxFFmpegErrorBytes {
-		o.tail = append(o.tail[:0], data[written-maxFFmpegErrorBytes:]...)
-		return written, nil
-	}
-	if excess := len(o.tail) + written - maxFFmpegErrorBytes; excess > 0 {
-		copy(o.tail, o.tail[excess:])
-		o.tail = o.tail[:len(o.tail)-excess]
-	}
-	o.tail = append(o.tail, data...)
-	return written, nil
-}
-
-func (o *ffmpegErrorOutput) String() string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return string(o.tail)
-}
-
-func combineVideoAndAudio(ffmpegPath, videoFilename, audioFilename, outputFilename string) error {
-	return combineVideoAndAudioContext(context.Background(), ffmpegPath, videoFilename, audioFilename, outputFilename)
-}
-
-func combineVideoAndAudioContext(ctx context.Context, ffmpegPath, videoFilename, audioFilename, outputFilename string) error {
-	command := exec.CommandContext(ctx, ffmpegPath, "-nostdin", "-y", "-loglevel", "error",
-		"-i", videoFilename, "-i", audioFilename,
-		"-map", "0:v:0", "-map", "1:a:0", "-c", "copy", outputFilename)
-	command.WaitDelay = 5 * time.Second
-	output := new(ffmpegErrorOutput)
-	command.Stdout = output
-	command.Stderr = output
-	if err := command.Run(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("ffmpeg failed: %w: %s", err, strings.TrimSpace(output.String()))
-	}
-	info, err := os.Stat(outputFilename)
-	if err != nil {
-		return err
-	}
-	if info.Size() == 0 {
-		return errors.New("ffmpeg produced an empty output")
-	}
-	if err := os.Chmod(outputFilename, 0600); err != nil {
-		return err
-	}
-	return nil
 }

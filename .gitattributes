@@ -1,0 +1,3 @@
+# Git on Windows would change the line endings, and the tests compare bytes.
+/internal/mp4/testdata/*.csv text eol=lf
+/internal/mp4/testdata/*.mp4 binary

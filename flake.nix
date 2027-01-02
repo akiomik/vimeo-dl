@@ -30,11 +30,6 @@
             src = ./.;
             vendorHash = "sha256-9jK3jKbFp+5WSQfMbNzwIB55bC5KScZOaFHItffTF00=";
             ldflags = [ "-X github.com/akiomik/vimeo-dl/config.Version=${version}" ];
-            nativeBuildInputs = with pkgs; [ makeWrapper ];
-            postInstall = ''
-              wrapProgram $out/bin/${pname} \
-                --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg ]}
-            '';
           };
         });
     };

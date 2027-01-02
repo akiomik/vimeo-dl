@@ -15,7 +15,13 @@ For `0.x.y` releases, `x` increases for breaking changes, while `y` increases fo
 ### Changed
 
 - Keep the downloaded data when the command fails or is interrupted. It was removed before.
+- `--combine` no longer needs FFmpeg. The samples are copied without converting them, as before. The timing now always follows the original tracks. For example, a video that starts after the audio keeps its delay, and Opus audio keeps its exact start.
+- The Docker image has one variant, without FFmpeg. The build target `no-ffmpeg` is gone.
 - Say that the URL may have expired when the server answers HTTP 401, 403, or 410.
+
+### Deprecated
+
+- `--ffmpeg-path` is accepted but does nothing.
 
 ## [0.4.0] - 2027-01-02
 

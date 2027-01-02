@@ -50,7 +50,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7.0.1
     - name: Build the Docker image
-      run: docker build --target no-ffmpeg .
+      run: docker build .
     - name: Build the Nix package
       run: |
         docker run --rm -v "$PWD:/src:ro" nixos/nix:2.36.1 \
