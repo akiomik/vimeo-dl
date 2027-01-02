@@ -36,8 +36,15 @@ func Mux(ctx context.Context, output io.Writer, video, audio io.ReaderAt, videoS
 			return fmt.Errorf("%s track: %w", input.name, err)
 		}
 		track.id = uint32(i + 1)
-		if input.name != "audio" {
+		switch {
+		case input.name != "audio":
 			track.roll = nil
+		case track.roll == nil && track.entry == "mp4a":
+			// Players by Apple drop the first 2112 samples of AAC, unless this
+			// says that the edit list already leaves out the priming samples:
+			// https://developer.apple.com/documentation/quicktime-file-format/using_track_structures_to_represent_encode_delay_explictly
+			// One packet before the first one is what AAC needs to decode.
+			track.roll = []byte{0xff, 0xff}
 		}
 		tracks[i] = track
 	}
@@ -66,6 +73,7 @@ type track struct {
 	id        uint32
 	input     io.ReaderAt
 	movie     []byte // moov payload
+	entry     string // kind of the first sample entry, which names the codec
 	timescale uint32
 	samples   []sample
 	chunks    []*chunk
@@ -184,6 +192,7 @@ func (t *track) readMovie() (defaults, error) {
 			return trex, errors.New("the media is encrypted")
 		}
 	}
+	t.entry = entries[0].kind
 	if tables, err := find(boxes, "trak", "mdia", "minf", "stbl"); err == nil {
 		if err := t.readRoll(tables); err != nil {
 			return trex, err

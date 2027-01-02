@@ -170,6 +170,8 @@ Status: implemented for 0.5.0. The checks with real videos are still open.
 - The codec description (`stsd`) is copied as it is, so the code does not depend on the codec.
 - Edit lists are kept: they cut the priming samples of AAC and Opus and place a track that starts late. A last duration of zero, which fragmented files use because the length is not known yet, is filled in.
 - The roll distance of audio, which a player needs for a clean start after seeking, is kept for the whole track. Other sample groups are dropped.
+- AAC without a roll distance gets one of -1, as FFmpeg does. Without it, [players by Apple assume 2112 priming samples](https://developer.apple.com/documentation/quicktime-file-format/historical_solution_implicit_encoder_delay) and drop 44 ms of sound, on top of what the edit list leaves out.
+- Edits and track durations use the timescale of the audio samples and are rounded up. The header of a Vimeo video counts in frames (1/24 s), which is too coarse for the end of the audio.
 - Anything unexpected is an error before the output is published: encrypted media, more than one track per file, overlapping fragments, a first fragment that does not start at zero, or samples outside the file. The message says that running without `--combine` keeps the separate files.
 - `--combine` stops using FFmpeg. `--ffmpeg-path` is accepted, does nothing, and prints that it is deprecated.
 - The Docker image no longer contains FFmpeg, and the Nix package no longer depends on it.
@@ -179,6 +181,7 @@ Status: implemented for 0.5.0. The checks with real videos are still open.
 - The implementation, about 800 lines, was compared with `ffmpeg -c copy` on generated files: H.264 with and without B-frames, H.265, AV1, and VP9 video with AAC or Opus audio.
 - For AAC, every packet has the same time, size, and hash, and every decoded frame is identical.
 - Three differences, where this code follows the input and FFmpeg does not: the Opus start delay (6.5 ms), the offset of a video that starts after the audio (33 ms in the test), and the first display time of a track that has composition offsets but no edit list.
+- A real Vimeo video of 756 MB, on 2027-01-02, showed two faults that the generated files hid, because FFmpeg writes their headers with a timescale of 1/1000 s: the last 17 ms of sound were cut, and a player by Apple dropped 2112 more samples than with the file from FFmpeg. Both are fixed, and tests cover them. Resuming that video after 31 minutes with a new URL gave a file identical to an uninterrupted download.
 - Combining about 1.1 GB takes 1.3 s, and 12.3 s with FFmpeg, on the same machine.
 
 ### Alternatives
