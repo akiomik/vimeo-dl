@@ -248,14 +248,14 @@ The first two faults were reproduced with the old versions. For the last two, th
 | --- | --- |
 | 1, 4, and 8 jobs finish with identical files | CI, with a local server |
 | 4 jobs are faster than 1 | CI checks that the jobs run at the same time. The gain depends on the connection. |
-| Stop a download, continue with another URL, compare with an uninterrupted run | CI, with the real process, which is killed or interrupted |
+| Stop a download, continue with another URL, compare with an uninterrupted run | CI, with the built program, which is killed or interrupted |
 | Two manifests 31 minutes apart describe the same media | Vimeo. Answered once. A difference is an error, not a broken file. |
-| The combined file equals `ffmpeg -c copy`: times, data, sample groups, decoded frames | CI on Linux, with six combinations of codecs and timescales |
+| The combined file equals `ffmpeg -c copy`: times, data, sample groups, decoded frames | CI on Linux, with six combinations of codecs and timescales. For Opus sound, where FFmpeg changes the start, the input is the reference. |
 | AVFoundation reads the whole file | CI on macOS |
 | The server does not throttle 4 jobs | Vimeo. Measure again only when the default changes. |
 | A URL without `base64_init=1` works | Vimeo. Answered once. An unusable answer is an error. |
 | Race detector, 32-bit build, fuzzing (run by hand while developing) | CI. The fuzz test runs every week, because what it finds is a matter of luck. |
-| The release files have the right version and commit | After the release, from any machine |
+| The release files have the right version and a clean commit | The release workflow, before it publishes |
 
 - The release workflow calls the same CI and publishes only after all of it passed.
 - When a fault gets past CI, the first step is a test that fails because of it.
