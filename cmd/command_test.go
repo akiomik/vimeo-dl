@@ -154,7 +154,7 @@ func TestCommandCombinesLikeFFmpeg(t *testing.T) {
 				tracks = tracks[:1]
 				sound := func(file string) string { return tool(t, "ffmpeg", "-i", file, "-map", "0:a", "-f", "md5", "-") }
 				// In the fragmented input, FFprobe does not show that 312 samples are cut.
-				played := strings.Replace(packets(got, "a"), ",Skip Samples,312,0,0,0", "", 1)
+				played := strings.Replace(packets(got, "a"), ",312,0\n", "\n", 1)
 				compareLines(t, "a packets", played, packets(audio, "a"))
 				if got, want := sound(got), sound(audio); got != want {
 					t.Errorf("decoded sound = %s, want %s", got, want)
